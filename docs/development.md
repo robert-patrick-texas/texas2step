@@ -200,10 +200,16 @@ Its version is the project's: `make t2s` stamps `make version` into each build
   the others.
 * Links between `.md` files become links between pages.
 * A broken link or anchor fails the build.
+* A file git ignores is left out, so notes kept beside the tree never become pages.
 
-`html/` isn't committed. On this development server it is served for review by nginx at
-`/texas2step/`, through the symlink `/var/www/html/texas2step → html/`. Run `make docs`,
-or keep `make docs-watch` running while you edit.
+`html/` isn't committed. Run `make docs`, or keep `make docs-watch` running while you
+edit, then open `html/index.html` in a browser: the site needs no web server. To read a
+build made on another machine, serve it there on loopback and forward the port:
+
+```bash
+uv run python -m http.server 8000 --bind 127.0.0.1 --directory html   # on that machine
+ssh -L 8000:127.0.0.1:8000 <that machine>     # on yours, then open http://127.0.0.1:8000/
+```
 
 On GitHub, `.github/workflows/docs.yml` builds the same site and publishes it to GitHub
 Pages on every push to `main` that touches Markdown. It needs Pages enabled once: in the

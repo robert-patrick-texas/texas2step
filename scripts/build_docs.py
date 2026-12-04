@@ -9,6 +9,10 @@ between Markdown files are rewritten to the matching pages, links to other repos
 files point at GitHub, and images and PDFs are copied alongside. An internal link or anchor
 that does not resolve fails the build, so CI catches documentation rot.
 
+A file git ignores is left out. Notes a developer keeps beside the tree, listed in
+.gitignore, are never committed, and a site built from the working folder must not turn
+them into pages either.
+
 The output uses relative URLs only and no JavaScript, so it works on GitHub Pages, behind
 a web server under any path, and straight from the file system.
 """
@@ -22,6 +26,7 @@ import os
 import posixpath
 import re
 import shutil
+import subprocess
 import sys
 import time
 import tomllib
@@ -169,6 +174,26 @@ def render_table_close(self: Any, tokens: list[Token], idx: int, options: Any, e
     return self.renderToken(tokens, idx, options, env) + "</div>\n"
 
 
+def ignored(root: Path, paths: list[PurePosixPath]) -> set[PurePosixPath]:
+    """Those of ``paths`` that git ignores. git never reports a file it tracks.
+
+    Without git, or outside a git repository (a source archive), nothing is ignored.
+    """
+    git = shutil.which("git")
+    if not paths or git is None:
+        return set()
+    done = subprocess.run(
+        [git, "-C", str(root), "check-ignore", "-z", "--stdin"],
+        input="".join(f"{path}\0" for path in paths),
+        capture_output=True,
+        text=True,
+    )
+    # 0: some are ignored; 1: none is; anything else: not a repository.
+    if done.returncode not in (0, 1):
+        return set()
+    return {PurePosixPath(name) for name in done.stdout.split("\0") if name}
+
+
 def discover(root: Path) -> list[PurePosixPath]:
     found = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -178,7 +203,8 @@ def discover(root: Path) -> list[PurePosixPath]:
             for name in filenames
             if name.endswith(".md")
         ]
-    return found
+    private = ignored(root, found)
+    return [path for path in found if path not in private]
 
 
 def repository_url(root: Path) -> str:
@@ -235,6 +261,7 @@ class Site:
         self.assets: set[PurePosixPath] = {
             PurePosixPath(p.relative_to(root).as_posix()) for p in published if p.is_file()
         }
+        self.assets -= ignored(root, sorted(self.assets))
         self.anchors: list[tuple[Page, PurePosixPath, str, str]] = []
         self.problems: list[str] = []
 
@@ -381,7 +408,7 @@ class Site:
             )
 
         # Everything is rendered before html/ is touched, so a failure leaves it intact.
-        # The directory itself stays: on the review server it is a symlink target.
+        # The directory itself stays: it may be a symlink's target, or what a server serves.
         out.mkdir(parents=True, exist_ok=True)
         for child in out.iterdir():
             if child.is_dir() and not child.is_symlink():
