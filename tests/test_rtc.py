@@ -431,7 +431,9 @@ async def test_a_session_closed_while_checking_leaves_nothing_running(peers, mon
     answer = await echo.answer(lost)
     session = echo.sessions[answer["id"]]
     await asyncio.sleep(0.2)
-    assert session.pc.iceConnectionState == "checking"
+    # With no remote candidate, aiortc 1.17 stays "new" while aioice connects; older
+    # releases said "checking" at once.
+    assert session.pc.iceConnectionState in {"new", "checking"}
 
     def connecting() -> int:
         def awaits(coro: Any) -> bool:
