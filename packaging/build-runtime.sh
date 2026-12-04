@@ -36,6 +36,12 @@ built=$(uv python find --managed-python --no-project "$python_version")
 built=$(dirname "$(dirname "$built")")
 cp -a "$built" "$pydir"
 python="$pydir/bin/python$pyver"
+# Where uv installed this Python, as its _sysconfigdata records it: $built, unless
+# build/pythons was made at another path (the repository moved). Step 3 rewrites only
+# $built, so the check at the end looks for this path too.
+installed=$("$python" -I -c 'import runpy, sys
+print(runpy.run_path(sys.argv[1])["build_time_vars"]["prefix"])' \
+    "$pydir"/lib/python"$pyver"/_sysconfigdata_*.py)
 
 # 2. The application and its locked dependencies in a relocatable virtualenv on it.
 uv venv --quiet --relocatable --python "$python" "$venv"
@@ -68,11 +74,16 @@ rm -rf "$pydir"/bin/{idle3*,pip*,pydoc3*,python3*-config} "$pydir/include" "$pyd
     "$pydir"/lib/python"$pyver"/site-packages/pip*
 find "$pydir" -name __pycache__ -type d -prune -exec rm -rf {} +
 
-# Nothing may name where it was built.
-for built_in in "$UV_PYTHON_INSTALL_DIR" "$dest"; do
+# Nothing may name where it was built: the install folder, the place uv installed this
+# Python, or DEST.
+for built_in in "$UV_PYTHON_INSTALL_DIR" "$installed" "$dest"; do
     if [ "$built_in" != /opt/texas2step ] && grep -rqF "$built_in" "$pydir" "$venv"; then
         echo "error: these files still name $built_in:" >&2
         grep -rlF "$built_in" "$pydir" "$venv" >&2
+        if [ "$built_in" = "$installed" ]; then
+            echo "The Python in $UV_PYTHON_INSTALL_DIR was installed at $installed:" \
+                "delete $UV_PYTHON_INSTALL_DIR and build again." >&2
+        fi
         exit 1
     fi
 done
