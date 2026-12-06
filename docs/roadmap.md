@@ -76,17 +76,6 @@ test. Today a script runs t2s or the API from cron and keeps the JSON itself.
 
 ### Security
 
-- [ ] **DTLS 1.3 for the UDP probe.** The probe's data channel uses DTLS 1.2
-  ([On the wire](security.md#on-the-wire)): the server offers nothing newer, though Chrome
-  and Firefox now prefer DTLS 1.3. OpenSSL added DTLS 1.3 in 4.1.0 (October 2026). The
-  server's WebRTC library, aiortc, uses the OpenSSL bundled in the `cryptography`
-  package, 4.0 for now. Once `cryptography` ships OpenSSL 4.1, a release's `make upgrade`
-  brings it in. Then check what a browser negotiates (`tlsVersion` `FEFC` in the
-  connection's statistics, not `FEFD`). aiortc may need its DTLS context set to allow
-  1.3, and its 1.3 cipher suites set apart from its 1.2 cipher list. DTLS 1.3 would hide
-  the throwaway certificates, drop the CBC cipher suites and save a round trip, and later
-  allow post-quantum key exchange. The probe carries nothing secret, so this can wait for
-  the libraries.
 - [ ] **Diag's UDP rows and the access code.** Each UDP row sets up its session through
   the page's own name, then keeps to one address family. A visitor inside
   `internal_networks` over IPv6 but outside over IPv4 sees the IPv4 UDP row answering
@@ -219,6 +208,9 @@ Ways to run a server beyond the Debian package on an Ubuntu host.
   given: an inspecting firewall, or the organization's own PKI. To decide: whether the
   server should also publish a hash of its certificate, to tell those two apart, though a
   renewal can change it. (`t2s update --insecure` is for such firewalls today.)
+- [ ] **Speak DTLS 1.3 on the UDP probe,** as the server and Chromium do, once its WebRTC
+  library supports it. pion/dtls offers only 1.2 so far; its 1.3 is a work in progress.
+  With 1.3 the handshake's certificates would travel encrypted.
 - [ ] **Wi-Fi details.** For walking a building with Monitor on a laptop: `t2s monitor`
   could show the signal strength, channel, band and access point beside its round trip and
   loss, so a loss spike shows with the signal it came with. A browser can't read these.
@@ -351,6 +343,11 @@ Newest first. Each release's notes have the details and its upgrade steps.
   aiortc 1.17 reports the ICE state "new" while it connects, where 1.16 said "checking".
   texas2step never reads that state, so one test accepts either, rather than holding
   aiortc back.
+- [x] **DTLS 1.3 for the UDP probe,** with any side that offers it, such as Chromium and
+  `texas2step run`. aiortc takes it from the OpenSSL 4.1 in `cryptography` 51. The
+  handshake's certificates now travel encrypted, keys are agreed with ML-KEM-768 and
+  X25519 together, and each probe's datagram is 15 bytes smaller. t2s stays on DTLS 1.2,
+  all that its WebRTC library, pion, speaks.
 - [x] **Builds from source leave private files out:** the documentation site leaves out
   files git ignores, fails on a link to one, and stops when git is missing or refuses the
   repository. The Debian package takes only the files git tracks in `docs/`, and

@@ -214,7 +214,7 @@ A speed test exists to move a lot of data, so each part has a cap:
 | Access codes, passes | HMAC-SHA-256, 256-bit shared key |
 | Requests between servers | HMAC-SHA-256 with a key derived by HKDF-SHA-256; time and one-time value against replay |
 | Connections to nginx | TLS 1.3 (your site's settings); `X25519MLKEM768`, ML-KEM-768 with X25519, recommended |
-| UDP probe | DTLS 1.2, as WebRTC requires; see [On the wire](#on-the-wire) |
+| UDP probe | DTLS, as WebRTC requires: 1.3 where the other side offers it, else 1.2; see [On the wire](#on-the-wire) |
 | Releases | SHA-256 of each file, checked against GitHub's record before install |
 
 Quantum computers would break public-key cryptography, such as the elliptic-curve key
@@ -223,7 +223,9 @@ exchange of a TLS connection, but not keyed hashes such as HMAC-SHA-256: against
 hold as they are. For connections, nginx with OpenSSL 3.5 (Ubuntu 26.04) can agree keys
 with ML-KEM-768 and X25519 together, so traffic recorded today can't be decrypted later;
 a site that sets `ssl_ecdh_curve` must list it. See the
-[install guide's security notes](install.md#security-notes). The certificates that
+[install guide's security notes](install.md#security-notes). The UDP probe's DTLS 1.3
+does the same: the server and Chromium agree keys with ML-KEM-768 and X25519 together.
+t2s's DTLS 1.2 agrees elliptic-curve keys only. The certificates that
 authenticate a connection are still elliptic-curve or RSA; that risk is to a connection
 at the moment it is made, not to recorded traffic.
 
@@ -237,7 +239,7 @@ encrypted:
 | Pages, API requests, downloads and uploads | HTTPS: TLS 1.3, ended by nginx |
 | Diag's HTTP/3 row | QUIC, which carries its own TLS 1.3, ended by nginx |
 | WebSocket probes, and Monitor's TCP fallback | `wss://`: TLS, as HTTPS |
-| UDP probes: the Test page's packet loss, Monitor and Diag | A WebRTC data channel: SCTP inside DTLS 1.2, with ECDHE keys made for each session and AES-128-GCM or ChaCha20-Poly1305 |
+| UDP probes: the Test page's packet loss, Monitor and Diag | A WebRTC data channel: SCTP inside DTLS 1.3 (Chromium, `texas2step run`) or 1.2 (t2s, browsers without 1.3), with keys made for each session and AES-GCM or ChaCha20-Poly1305 |
 
 The UDP session is set up over HTTPS. The browser's offer and the server's answer carry
 each side's DTLS certificate fingerprint, and each side checks the other's certificate
@@ -252,9 +254,10 @@ What isn't encrypted:
   They carry random user names, priorities and the address each side saw, nothing that
   was measured. Each is signed with the session's ICE password (HMAC-SHA-1), which
   travels over HTTPS, so none can be forged. Every WebRTC call works this way.
-* **The DTLS handshake**, as with TLS 1.2: the cipher it agrees and the throwaway
-  certificates are visible. DTLS 1.3 would hide the certificates, but the server's WebRTC
-  library, aiortc, speaks DTLS 1.2.
+* **The DTLS handshake**, as with TLS: the cipher it agrees is visible. With DTLS 1.2 the
+  throwaway certificates are visible too. DTLS 1.3 encrypts them, and the server speaks it
+  with any side that offers it. t2s speaks only DTLS 1.2: its WebRTC library, pion, has
+  no 1.3 yet.
 * **STUN servers listed in `ice_servers`**, if any: the server and browsers ask them for
   their public addresses in plain STUN. None are used by default.
 

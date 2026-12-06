@@ -697,9 +697,18 @@ had received (`u32`).
 | Monitor's voice packets | 100, 200 or 300 |
 | Monitor's video packets, in a burst for each frame | 1,100 |
 
-A DTLS record and an SCTP chunk carry each probe, so its UDP datagram is 65 bytes longer
-with the cipher browsers and the server agree on (DTLS 1.2, AES-128-GCM): 129 bytes for
-a 64-byte probe, 1,165 for a video packet, under what a browser sends in one packet.
+A DTLS record and an SCTP chunk carry each probe, so its UDP datagram is longer than the
+probe:
+
+| Who | DTLS, cipher | Longer by | 64-byte probe | Video packet |
+|---|---|---|---|---|
+| Chromium, `texas2step run` | 1.3, AES-256-GCM | 50 bytes | 114 | 1,150 |
+| t2s | 1.2, AES-128-GCM | 65 bytes | 129 | 1,165 |
+
+Chromium also adds 16 bytes, most likely an SCTP acknowledgement, to most of its small
+probes and to some video packets: 130 and 1,166 bytes. A browser that offers only DTLS 1.2
+adds 65 bytes with AES-128-GCM, as t2s does. Each size is under what a browser sends in
+one packet.
 
 **WebSocket probes** (latency under load, Diag's WebSocket rows, and Monitor where UDP
 can't get through) are the 12-byte header alone, echoed as they came.
