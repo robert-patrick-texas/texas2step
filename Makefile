@@ -13,12 +13,15 @@ web:            ## typecheck and bundle the TypeScript UI into src/texas2step/st
 web-watch:      ## rebuild the UI on change (unminified, with source maps)
 	cd web && npm run watch
 
+# pytest on 8 workers. Tests that use the same fixed ports share an xdist_group, and they
+# run one at a time (tests/conftest.py).
 test:
-	uv run pytest
+	uv run pytest -n 8 --dist loadgroup
 
 lint:
 	uv run ruff check src tests scripts packaging deploy
 	uv run ruff format --check src tests scripts packaging deploy
+	uv run ty check src scripts packaging deploy
 	cd web && npx tsc --noEmit
 
 fmt:

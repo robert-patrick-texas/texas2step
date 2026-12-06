@@ -16,7 +16,7 @@ import re
 import sys
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright  # ty: ignore[import-not-found]
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = Path(__file__).with_name("at-a-glance.html")

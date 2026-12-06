@@ -264,9 +264,13 @@ class AccessGate:
         # is no pass: the page drops it and asks for the code, which a blocked network
         # can't enter until the block ends.
         ends = scope["app"].state.blocks if needs_pass else None
-        if ends is not None and (
-            codes.pass_expires(given_pass(conn), ended=await ends.ended()) is None
-            or await ends.cover(ip)
+        if (
+            ends is not None
+            and codes is not None
+            and (
+                codes.pass_expires(given_pass(conn), ended=await ends.ended()) is None
+                or await ends.cover(ip)
+            )
         ):
             await self._refuse(scope, receive, send, 401, "access code required")
             return

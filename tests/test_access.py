@@ -1894,25 +1894,15 @@ def gated_server(tmp_path, key_file):
         trusted_proxies=[],  # loopback stays loopback: the test marks itself outside below
     )
     app = create_app(settings)
-    sock_port = _port()
-    server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=sock_port, log_level="warning")
-    )
+    # Port 0: a port probed and let go first could go to another xdist worker meanwhile.
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     while not server.started:
         time.sleep(0.05)
-    yield f"http://127.0.0.1:{sock_port}", app
+    yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}", app
     server.should_exit = True
     thread.join(timeout=10)
-
-
-def _port() -> int:
-    import socket
-
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def test_the_cli_trades_its_code_for_a_pass(gated_server, monkeypatch, capsys):

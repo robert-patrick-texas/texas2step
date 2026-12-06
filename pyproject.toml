@@ -40,7 +40,9 @@ texas2step = "texas2step.cli:main"
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.7",
+    "ty>=1.2.0",
 ]
 # scripts/build_docs.py: Markdown to the static HTML site in html/
 docs = [

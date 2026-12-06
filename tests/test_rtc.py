@@ -22,6 +22,9 @@ from texas2step.rtc import RtcBusy, RtcEcho, without_mdns
 
 # Below Linux's default ephemeral range (32768-60999), so no OS-chosen port lands here.
 RANGE = (29100, 29199)
+# The tests here bind and probe fixed UDP ports, 29100-29209. Under make test's workers they
+# run one at a time (tests/conftest.py), so two tests never take the same port.
+pytestmark = pytest.mark.xdist_group("rtc-ports")
 CANDIDATE = re.compile(r"^a=candidate:\S+ \d+ udp \d+ \S+ (\d+) typ (\w+)", re.M)
 
 

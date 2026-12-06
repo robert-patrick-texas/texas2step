@@ -46,7 +46,7 @@ curl -s -H 'X-Forwarded-Prefix: /texas2step' http://127.0.0.1:8080/ | grep '<bas
 | `make web` | Install Node dependencies, typecheck and bundle the UI into `src/texas2step/static` |
 | `make web-watch` | Rebuild the UI on change |
 | `make test` | pytest, including WebRTC round trips on loopback |
-| `make lint` / `make fmt` | ruff and tsc / ruff format and autofix |
+| `make lint` / `make fmt` | ruff, ty and tsc / ruff format and autofix |
 | `make check` | lint and test, and t2s's tests |
 | `make docs` | Render every `.md` file into the static site in `html/` |
 | `make docs-watch` | Re-render `html/` whenever a `.md` file changes |
@@ -125,7 +125,8 @@ legacy/                the original single-file prototype, kept for reference
 
 ## Tests
 
-`make test` runs the whole suite in about 15 seconds:
+`make test` runs the whole suite on 8 workers at once, in about 30 seconds on a host with
+8 or more cores:
 
 * Unit tests: statistics, settings, the result store.
 * API tests: a FastAPI test client, including the path-prefix handling.
@@ -137,6 +138,10 @@ legacy/                the original single-file prototype, kept for reference
 
 The WebRTC tests need a non-loopback address on the host, because WebRTC never offers
 127.0.0.1 as a candidate.
+
+Tests that use the same fixed ports carry one `pytest.mark.xdist_group` name, such as
+`rtc-ports` for the UDP ports of `tests/test_rtc.py`. The workers then run them one at
+a time (`tests/conftest.py`). Plain `uv run pytest` runs the suite on one worker.
 
 ## t2s
 
