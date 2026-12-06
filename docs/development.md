@@ -240,6 +240,7 @@ make deb          # or: packaging/build-deb.sh
 
 `packaging/build-deb.sh`:
 
+* Stops when `src/` holds a file git doesn't track: the wheel would take it.
 * Runs `packaging/build-runtime.sh`, which puts texas2step's own Python under
   `/opt/texas2step/python`: the version in `.python-version`, the standalone build uv
   installs (python-build-standalone), downloaded and checked by uv into `build/pythons`.

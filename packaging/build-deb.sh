@@ -30,6 +30,14 @@ if ! git ls-files --error-unmatch docs >/dev/null; then
     echo "error: build in a git clone: the package takes only the files git tracks in docs/" >&2
     exit 1
 fi
+# The wheel takes every file in src/ that .gitignore doesn't list, tracked or not.
+untracked=$(git ls-files --others --exclude-standard src)
+if [ -n "$untracked" ]; then
+    printf 'error: git does not track these files, and the package would take them:\n%s\n' \
+        "$untracked" >&2
+    echo "Commit, move or delete them, then build again." >&2
+    exit 1
+fi
 
 echo "building $name.deb (Python $python_version)"
 rm -rf "$work"
