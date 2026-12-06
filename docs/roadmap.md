@@ -345,6 +345,19 @@ Worth considering, not urgent, and perhaps not needed.
 
 Newest first. Each release's notes have the details and its upgrade steps.
 
+### [2.19.1](https://github.com/robert-patrick-texas/texas2step/releases/tag/v2.19.1) (2026-12-06)
+
+- [x] **aiortc 1.17.2, and every part at its newest release,** with nothing held back.
+  aiortc 1.17 reports the ICE state "new" while it connects, where 1.16 said "checking".
+  texas2step never reads that state, so one test accepts either, rather than holding
+  aiortc back.
+- [x] **Builds from source leave private files out:** the documentation site leaves out
+  files git ignores, fails on a link to one, and stops when git is missing or refuses the
+  repository. The Debian package takes only the files git tracks in `docs/`, and
+  `.gitignore` covers `.claude/`.
+- [x] **The package build stops when its cached Python was installed at another path,**
+  instead of shipping that path in `_sysconfigdata`.
+
 ### [2.19.0](https://github.com/robert-patrick-texas/texas2step/releases/tag/v2.19.0) (2026-11-17)
 
 - [x] **Its own Python:** the Debian package and the container image run Python 3.15 from
