@@ -6,8 +6,8 @@
 # The package carries its own Python at /opt/texas2step/python, the version in
 # .python-version, and a self-contained virtualenv on it at /opt/texas2step/venv with
 # compiled wheels (aiortc, cryptography, ...), both made by build-runtime.sh. Build on
-# Ubuntu 26.04, on the architecture the package is for. Needs uv, dpkg-deb and objdump
-# (binutils); runs lintian too if it is installed.
+# Ubuntu 26.04, on the architecture the package is for, in a git clone. Needs uv, git,
+# dpkg-deb and objdump (binutils); runs lintian too if it is installed.
 #
 #   packaging/build-deb.sh              # or: make deb
 #   REVISION=2 packaging/build-deb.sh   # a packaging-only update of the same version,
@@ -25,6 +25,11 @@ arch=$(dpkg --print-architecture)
 name="texas2step-${version}-${revision}-${arch}"
 work=build/deb
 stage="$work/$name"
+# The package takes only the files git tracks in docs/, so git must list them.
+if ! git ls-files --error-unmatch docs >/dev/null; then
+    echo "error: build in a git clone: the package takes only the files git tracks in docs/" >&2
+    exit 1
+fi
 
 echo "building $name.deb (Python $python_version)"
 rm -rf "$work"
@@ -53,7 +58,8 @@ doc="$stage/usr/share/doc/texas2step"
 install -Dm644 packaging/debian/copyright "$doc/copyright"
 install -Dm644 packaging/debian/lintian-overrides "$stage/usr/share/lintian/overrides/texas2step"
 install -Dm644 README.md "$doc/README.md"
-cp -r docs "$doc/docs"
+# Only what git tracks: a draft in docs/ that git doesn't track stays out.
+git ls-files -z docs | xargs -0 cp --parents -t "$doc"
 cat > "$work/changelog" <<EOF
 texas2step (${version}-${revision}) unstable; urgency=medium
 

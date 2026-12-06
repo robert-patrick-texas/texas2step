@@ -11,7 +11,9 @@ that does not resolve fails the build, so CI catches documentation rot.
 
 A file git ignores is left out. Notes a developer keeps beside the tree, listed in
 .gitignore, are never committed, and a site built from the working folder must not turn
-them into pages either.
+them into pages or copy them either. A link or image that points at such a file fails
+the build. Outside a git repository (a source archive), nothing is left out. In a
+repository, the build stops when git is missing or fails.
 
 The output uses relative URLs only and no JavaScript, so it works on GitHub Pages, behind
 a web server under any path, and straight from the file system.
@@ -136,6 +138,13 @@ def relative(target: PurePosixPath, start: PurePosixPath) -> str:
     return posixpath.relpath(str(target), str(start))
 
 
+def link_target(src: PurePosixPath, path: str) -> PurePosixPath:
+    """The repository path that a link's ``path``, written on page ``src``, points at."""
+    path = unquote(path)
+    joined = path.lstrip("/") if path.startswith("/") else posixpath.join(src.parent, path)
+    return PurePosixPath(posixpath.normpath(joined))
+
+
 def slugify(text: str) -> str:
     """GitHub's heading anchors (github-slugger): lower case, punctuation dropped."""
     return re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
@@ -177,21 +186,34 @@ def render_table_close(self: Any, tokens: list[Token], idx: int, options: Any, e
 def ignored(root: Path, paths: list[PurePosixPath]) -> set[PurePosixPath]:
     """Those of ``paths`` that git ignores. git never reports a file it tracks.
 
-    Without git, or outside a git repository (a source archive), nothing is ignored.
+    Outside a git repository (a source archive), nothing is ignored. In a repository, the
+    build stops when git is missing or fails: git may refuse a repository that another
+    user owns, and the build must not then publish the files it cannot check.
     """
     git = shutil.which("git")
-    if not paths or git is None:
+    if not paths:
+        return set()
+    if git is None:
+        # A source archive has no .git, and nothing in it is left out. A clone needs git.
+        if (root / ".git").exists():
+            sys.exit("git is not installed, so the build cannot tell which files to leave out")
         return set()
     done = subprocess.run(
         [git, "-C", str(root), "check-ignore", "-z", "--stdin"],
         input="".join(f"{path}\0" for path in paths),
         capture_output=True,
         text=True,
+        # git's messages in English, whatever the locale, for the check below.
+        env={**os.environ, "LC_ALL": "C"},
     )
-    # 0: some are ignored; 1: none is; anything else: not a repository.
-    if done.returncode not in (0, 1):
+    # 0: some are ignored; 1: none is.
+    if done.returncode in (0, 1):
+        return {PurePosixPath(name) for name in done.stdout.split("\0") if name}
+    # git found no repository in root or above it: a source archive. A .git file that
+    # points nowhere gets another message, so it stops the build.
+    if "not a git repository (or any" in done.stderr:
         return set()
-    return {PurePosixPath(name) for name in done.stdout.split("\0") if name}
+    sys.exit(f"git cannot say which files to leave out of the site:\n{done.stderr.strip()}")
 
 
 def discover(root: Path) -> list[PurePosixPath]:
@@ -262,14 +284,30 @@ class Site:
             PurePosixPath(p.relative_to(root).as_posix()) for p in published if p.is_file()
         }
         self.assets -= ignored(root, sorted(self.assets))
+        # The files that the pages link to and git ignores. render() fills it.
+        self.private: set[PurePosixPath] = set()
         self.anchors: list[tuple[Page, PurePosixPath, str, str]] = []
         self.problems: list[str] = []
 
     # ---- rendering -------------------------------------------------------------------
 
     def render(self) -> None:
-        for page in self.pages.values():
-            tokens = self.md.parse((self.root / page.src).read_text(encoding="utf-8"))
+        parsed = [
+            (page, self.md.parse((self.root / page.src).read_text(encoding="utf-8")))
+            for page in self.pages.values()
+        ]
+        # Ask git once which linked files it ignores, not once for each link.
+        linked = set()
+        for page, tokens in parsed:
+            for child in (c for token in tokens for c in token.children or []):
+                if child.type not in ("link_open", "image"):
+                    continue
+                parts = urlsplit(str(child.attrGet("src" if child.type == "image" else "href")))
+                if parts.path and not (parts.scheme or parts.netloc):
+                    linked.add(link_target(page.src, parts.path))
+        # git stops on a path outside the repository. _link reports those itself.
+        self.private = ignored(self.root, sorted(p for p in linked if p.parts[:1] != ("..",)))
+        for page, tokens in parsed:
             self._annotate(page, tokens)
             page.body = self.md.renderer.render(tokens, self.md.options, {})
             page.label = page.label or page.title or page.src.stem
@@ -314,11 +352,13 @@ class Site:
                 self.anchors.append((page, page.src, fragment, href))
             return href
 
-        path = unquote(parts.path)
-        joined = path.lstrip("/") if path.startswith("/") else posixpath.join(page.src.parent, path)
-        target = PurePosixPath(posixpath.normpath(joined))
+        target = link_target(page.src, parts.path)
         if target.parts and target.parts[0] == "..":
             self.problems.append(f"{page.src}: {href} points outside the repository")
+            return href
+        # A file git ignores is private: no copy and no GitHub link. The build fails.
+        if target in self.private:
+            self.problems.append(f"{page.src}: {href} points at a file git ignores")
             return href
         on_disk = self.root / target
         suffix = f"#{fragment}" if fragment else ""

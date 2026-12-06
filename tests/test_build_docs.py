@@ -1,6 +1,7 @@
 """scripts/build_docs.py: files git ignores never become pages of the documentation site."""
 
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -99,6 +100,56 @@ def test_outside_a_repository_nothing_is_left_out(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     assert PurePosixPath("STATUS.md") in docs.discover(tmp_path)
     assert len(docs.discover(tmp_path)) == 7
+
+
+def test_a_repository_git_refuses_stops_the_build(tmp_path, monkeypatch):
+    _tree(tmp_path)
+    _git(tmp_path, "init", "--quiet")
+    # git then acts as if another user owns the repository, and refuses it.
+    monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    # A safe.directory setting on this machine must not let git accept it.
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    with pytest.raises(SystemExit) as stop:
+        docs.discover(tmp_path)
+    assert "dubious ownership" in str(stop.value.code)
+
+
+def test_a_repository_without_git_stops_the_build(tmp_path, monkeypatch):
+    _tree(tmp_path)
+    _git(tmp_path, "init", "--quiet")
+    monkeypatch.setattr(docs.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit) as stop:
+        docs.discover(tmp_path)
+    assert "git is not installed" in str(stop.value.code)
+
+
+def test_a_link_to_an_ignored_file_fails_the_build_and_copies_nothing(tmp_path):
+    root, out = tmp_path / "repo", tmp_path / "html"
+    root.mkdir()
+    _tree(root)
+    (root / "local-notes" / "pic.png").write_text(SECRET, encoding="utf-8")
+    (root / "docs" / "guide.md").write_text(
+        "# Guide\n\n![p](../local-notes/pic.png) [s](sheet.draft.pdf) [n](../STATUS.md)\n",
+        encoding="utf-8",
+    )
+    _git(root, "init", "--quiet")
+
+    site = docs.Site(root)
+    site.render()
+    site.write(out)
+    assert site.problems == [
+        "docs/guide.md: ../local-notes/pic.png points at a file git ignores",
+        "docs/guide.md: sheet.draft.pdf points at a file git ignores",
+        "docs/guide.md: ../STATUS.md points at a file git ignores",
+    ]
+    written = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
+    assert "local-notes/pic.png" not in written
+    assert "docs/sheet.draft.pdf" not in written
+    for name in written:
+        assert SECRET.encode() not in (out / name).read_bytes(), name
+    page = (out / "docs" / "guide.html").read_text(encoding="utf-8")
+    assert "example.com/repo/blob/main/STATUS.md" not in page
 
 
 def test_this_repository_publishes_none_of_its_ignored_files():

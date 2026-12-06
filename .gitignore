@@ -19,4 +19,4 @@ html/
 /STATUS.md
 /CLAUDE.local.md
 /local-notes/
-.claude/settings.local.json
+/.claude/

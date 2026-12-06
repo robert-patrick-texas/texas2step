@@ -12,8 +12,8 @@ install texas2step on a server, see [Install](install.md).
 * Node.js, the newest LTS (26), only to change the web UI.
 * [Go](https://go.dev/dl/) at the version `t2s/go.mod` names or newer, for [t2s](#t2s):
   `make check` tests it, and a release builds it.
-* For the `.deb`: an Ubuntu 26.04 amd64 host with `dpkg-deb`, `binutils` and,
-  optionally, `lintian`.
+* For the `.deb`: a git clone on an Ubuntu 26.04 amd64 host, with `dpkg-deb`,
+  `binutils` and, optionally, `lintian`.
 
 ## Run from source
 
@@ -199,7 +199,7 @@ Its version is the project's: `make t2s` stamps `make version` into each build
 * `README.md` becomes the index page, and every page has a sidebar that links to all
   the others.
 * Links between `.md` files become links between pages.
-* A broken link or anchor fails the build.
+* A broken link or anchor fails the build, and so does a link to a file git ignores.
 * A file git ignores is left out, so notes kept beside the tree never become pages.
 
 `html/` isn't committed. Run `make docs`, or keep `make docs-watch` running while you
@@ -247,7 +247,7 @@ make deb          # or: packaging/build-deb.sh
   versions in `uv.lock` (`uv sync --locked`), then the wheel built from the source, and
   leaves out what a server never uses (Tk, IDLE, pip, the C headers, the library for
   embedding Python).
-* Adds the files from `deploy/`.
+* Adds the files from `deploy/`, and the files git tracks in `docs/`.
 * Writes `dist/texas2step-<version>-<revision>-amd64.deb`, then runs lintian.
 * Writes `dist/texas2step-setup`, the operators' setup tool, from
   `packaging/texas2step-setup.py`. It stamps in the package's file name and SHA-256, so
