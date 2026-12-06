@@ -76,7 +76,8 @@ find "$stage" -type f ! -perm /111 -exec chmod 644 {} +
 find "$stage/opt" -type f \( -name '*.so' -o -name '*.so.*' -o -name '*.py' \) -exec chmod 644 {} +
 
 # 4. Package metadata.
-size=$(du -sk --exclude=DEBIAN "$stage" | cut -f1)
+# The files' own size: what disk blocks hold depends on the build host's file system.
+size=$(du -sk --apparent-size --exclude=DEBIAN "$stage" | cut -f1)
 # The newest glibc symbol version any bundled binary needs, Python's own included.
 glibc=$(find "$stage/opt" -type f \( -name '*.so*' -o -path "*/python/bin/python$pyver" \) \
     -exec objdump -T {} + 2>/dev/null \
