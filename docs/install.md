@@ -145,8 +145,8 @@ sudo ./texas2step-install.sh
 The install script sets `LISTEN_PORT=8081` in `/etc/default/texas2step` and points the
 `upstream` at `127.0.0.1:8081`, keeping a dated copy of each file it changes in
 `/var/backups/texas2step/`. It does this before installing the package, so the service
-never starts on 8080, even on a new install. Then it restarts texas2step, reloads nginx
-and checks both.
+never starts on 8080, even on a new install. Then texas2step restarts on the new port, and
+the script reloads nginx and checks both.
 
 Choose a port from 1024 to 32767. texas2step runs as its own user, which can't listen
 below 1024, and Linux takes the ports of outgoing connections from 32768 up. If the port
@@ -512,7 +512,7 @@ texas2step install, <date and time>
 ...
 == Installing texas2step <newest>-1 (was <installed>-1)
 ...
-== Restarting texas2step
+The package restarted texas2step
 == Checking
 texas2step <newest> answers on http://127.0.0.1:8080/api/v1/health
 and through nginx at https://www.example.net/texas2step/

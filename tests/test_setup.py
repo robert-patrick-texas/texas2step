@@ -1,5 +1,6 @@
 """packaging/texas2step-setup.py: parsing the host's state, and the plan and script it writes."""
 
+import hashlib
 import importlib.util
 import json
 import subprocess
@@ -301,6 +302,7 @@ def test_install_script_is_valid_bash_and_does_the_plan():
     assert "ufw allow 61000:61999/udp comment 'texas2step probes'" in script
     assert "http://127.0.0.1:8080/api/v1/health" in script
     assert "--resolve www.example.net:443:127.0.0.1" in script
+    assert 'echo "The package started texas2step"' in script
 
 
 def test_upgrade_previews_the_merge_and_keeps_pinned_ports():
@@ -754,6 +756,66 @@ def test_the_reload_lines_run(tmp_path, changed, nginx_t, status, calls, content
     assert r.returncode == status, r.stderr
     assert (log.read_text().splitlines() if log.exists() else []) == calls
     assert conf.read_text().strip() == content and conf.stat().st_mode & 0o777 == 0o640
+
+
+PEER = {"url": "https://dallas.example.net/texas2step", "id": "dallas", "name": "Dallas"}
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "merge", "change", "restarts"),
+    [
+        ("a1", "b2", False, {}, False),  # the package restarted it
+        ("a1", "a1", False, {}, True),  # it didn't, as when its unit is disabled
+        ("", "", False, {}, True),  # it never ran, and the package didn't start it
+        ("a1", "", False, {}, True),  # systemd dropped its run: no sign the package started it
+        ("a1", "b2", True, {}, True),  # the settings merge changed what it reads
+        ("a1", "b2", False, {"settings": ['server_name="houston"']}, True),
+        ("a1", "b2", False, {"peers": [PEER]}, True),
+    ],
+)
+def test_the_install_script_restarts_only_when_needed(
+    tmp_path, before, after, merge, change, restarts
+):
+    # The whole script, with stubs for the commands that would change this host.
+    # systemctl show reads the run ID from a file; the package's apt-get writes the new one.
+    deb = tmp_path / "texas2step-0.2.0-1-amd64.deb"
+    deb.write_bytes(b"deb")
+    h = host(**UPGRADE, deb_path=str(deb), deb_sha256=hashlib.sha256(b"deb").hexdigest())
+    opts = setup.Options(update=True)
+    p = setup.plan(h, opts)
+    for key, value in change.items():
+        setattr(p, key, value)
+    config = tmp_path / "config.toml"
+    script = setup.install_script(h, p, opts).replace(setup.CONFIG, str(config))
+    (tmp_path / "texas2step-install.sh").write_text(script)
+    state, log, bin_dir = tmp_path / "run-id", tmp_path / "calls", tmp_path / "bin"
+    state.write_text(before + "\n")
+    bin_dir.mkdir()
+    stubs = {
+        "id": "echo 0",
+        "dpkg-query": "echo ii 0.1.0-1",
+        "dpkg": "exit 1",
+        "apt-get": f"echo {after} > {state}" + (f"; touch {config}.dpkg-dist" if merge else ""),
+        "systemctl": f'if [ "$1 $2 $3" = "show -p InvocationID" ]; then cat {state}; fi',
+        "texas2step": "exit 0",
+        "curl": """echo '{"version":"0.2.0"}'""",
+    }
+    for name, body in stubs.items():
+        stub = bin_dir / name
+        stub.write_text(f'#!/bin/sh\necho "{name} $*" >> {log}\n{body}\n')
+        stub.chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
+    r = subprocess.run(
+        ["bash", "texas2step-install.sh"], cwd=tmp_path, env=env, capture_output=True, text=True
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = [c.split()[:2] for c in log.read_text().splitlines()]
+    service = [c for c in calls if c[0] in {"apt-get", "systemctl"}]
+    # The run ID is read before the package and after it.
+    expect = [["systemctl", "show"], ["apt-get", "install"], ["systemctl", "show"]]
+    assert service == expect + [["systemctl", "restart"]] * restarts
+    assert ("The package restarted texas2step" in r.stdout) != restarts
+    assert (["texas2step", "config"] in calls) == bool(merge or change)
 
 
 # ---- The port texas2step listens on ----------------------------------------------------

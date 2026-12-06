@@ -1449,6 +1449,10 @@ def install_script(host: Host, p: Plan, opts: Options) -> str:
             out += write_file(UPSTREAM_CONF, p.upstream_text, disk, "TEXAS2STEP_UPSTREAM")
         out.append("")
     out += [
+        "# The service's run ID: it changes when the package starts or restarts the service.",
+        "# Empty when systemd holds no run of it: it never ran, or was disabled and stopped.",
+        "run_id=$(systemctl show -p InvocationID --value texas2step || true)",
+        "restart=no  # yes once a step after the package changes what the service reads",
         'step "Installing texas2step $version${installed:+ (was $installed)}"',
         "DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confold "
         '-o DPkg::Lock::Timeout=600 "${flags[@]}" "$deb"',
@@ -1457,6 +1461,7 @@ def install_script(host: Host, p: Plan, opts: Options) -> str:
         f"if [ -e {CONFIG}.dpkg-dist ]; then",
         '    step "Bringing the settings up to date"',
         "    texas2step config merge --write",
+        "    restart=yes",
         f"    rm -f {CONFIG}.dpkg-dist",
         f'    echo "removed {CONFIG}.dpkg-dist: the new template is merged in"',
         "fi",
@@ -1471,7 +1476,7 @@ def install_script(host: Host, p: Plan, opts: Options) -> str:
             "fi",
         ]
     if p.settings or p.peers:
-        out += ["", 'step "Settings"']
+        out += ["", 'step "Settings"', "restart=yes"]
         if p.settings:
             out.append(shlex.join(["texas2step", "config", "set", *p.settings, "--write"]))
         for peer in p.peers:
@@ -1491,7 +1496,20 @@ def install_script(host: Host, p: Plan, opts: Options) -> str:
                 if peer.get(key):
                     args += [f"--{key.replace('_', '-')}", peer[key]]
             out.append(shlex.join([*args, "--write"]))
-    out += ["", 'step "Restarting texas2step"', "systemctl restart texas2step"]
+    started = "started" if p.mode == "fresh" else "restarted"
+    out += [
+        "",
+        "# The package started or restarted the service if its run ID changed to a new one.",
+        "# Restart it when the package didn't, or when a step after the package changed its",
+        "# settings.",
+        "run_id_now=$(systemctl show -p InvocationID --value texas2step || true)",
+        'if [ "$restart" = yes ] || [ -z "$run_id_now" ] || [ "$run_id_now" = "$run_id" ]; then',
+        '    step "Restarting texas2step"',
+        "    systemctl restart texas2step",
+        "else",
+        f'    echo "The package {started} texas2step"',
+        "fi",
+    ]
     out += after_install
 
     if p.snippet:
