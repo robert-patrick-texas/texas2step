@@ -11,9 +11,9 @@ name: container
 on:
   push:
     branches: ["**"] # not tags: a release tag runs the release event below
-    paths: ["Dockerfile", ".dockerignore", "deploy/container/**", "deploy/nginx/**", "packaging/build-runtime.sh", "src/**", "pyproject.toml", "uv.lock", ".github/workflows/container.yml"]
+    paths: ["Dockerfile", ".dockerignore", "deploy/container/**", "deploy/nginx/**", "packaging/build-runtime.sh", "src/**", "pyproject.toml", "uv.lock", ".python-version", "README.md", "LICENSE.md", ".github/workflows/container.yml"]
   pull_request:
-    paths: ["Dockerfile", ".dockerignore", "deploy/container/**", "deploy/nginx/**", "packaging/build-runtime.sh", "src/**", "pyproject.toml", "uv.lock", ".github/workflows/container.yml"]
+    paths: ["Dockerfile", ".dockerignore", "deploy/container/**", "deploy/nginx/**", "packaging/build-runtime.sh", "src/**", "pyproject.toml", "uv.lock", ".python-version", "README.md", "LICENSE.md", ".github/workflows/container.yml"]
   release:
     types: [published]
   workflow_dispatch:
