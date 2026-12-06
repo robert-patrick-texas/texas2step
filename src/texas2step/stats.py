@@ -6,10 +6,18 @@ keep the two in step.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import math
-from collections.abc import Sequence
+import operator
+from collections.abc import Iterable, Sequence
 from typing import Any
+
+
+def _total(values: Iterable[float]) -> float:
+    """Added left to right, as stats.ts and t2s add them. Python's sum() compensates for
+    rounding since 3.12, so it can differ in the last bit, and from one Python to another."""
+    return functools.reduce(operator.add, values, 0.0)
 
 
 def percentile(values: Sequence[float], q: float) -> float:
@@ -28,15 +36,15 @@ def jitter(values: Sequence[float]) -> float:
     """Mean absolute difference between consecutive samples (RFC 3550 style, unsmoothed)."""
     if len(values) < 2:
         return 0.0
-    return sum(abs(b - a) for a, b in itertools.pairwise(values)) / (len(values) - 1)
+    return _total(abs(b - a) for a, b in itertools.pairwise(values)) / (len(values) - 1)
 
 
 def summarize(samples: Sequence[float], lost: int = 0, keep_samples: bool = True) -> dict[str, Any]:
     """Latency-style summary in milliseconds. Samples stay in arrival order for jitter."""
     out: dict[str, Any] = {"count": len(samples), "lost": lost}
     if samples:
-        mean = sum(samples) / len(samples)
-        var = sum((s - mean) ** 2 for s in samples) / len(samples)
+        mean = _total(samples) / len(samples)
+        var = _total((s - mean) ** 2 for s in samples) / len(samples)
         out |= {
             "min": min(samples),
             "max": max(samples),
@@ -72,7 +80,7 @@ def summarize_throughput(
     first = min(len(timeline), math.ceil(warm * 1000 / bin_ms))
     steady = timeline[first:] or timeline
     return {
-        "mbps": sum(steady) / len(steady) if steady else 0.0,
+        "mbps": _total(steady) / len(steady) if steady else 0.0,
         "peak_mbps": percentile(timeline, 95) if timeline else 0.0,
         "bytes": int(sum(bin_bytes)),
         "duration_s": duration,
