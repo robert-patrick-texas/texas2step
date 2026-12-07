@@ -30,7 +30,8 @@ def test_workers_can_open_a_new_database_together(tmp_path):
 def test_add_and_read_back(tmp_path):
     store = ResultStore(tmp_path / "r.db")
     saved = store.add({"version": 1, "download": {"mbps": 12.5}}, "192.0.2.1")
-    assert store.get(saved["id"])["download"]["mbps"] == 12.5
+    got = store.get(saved["id"])
+    assert got is not None and got["download"]["mbps"] == 12.5
     assert [r["id"] for r in store.recent(10)] == [saved["id"]]
     store.close()
 

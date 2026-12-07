@@ -56,7 +56,8 @@ def app_settings(settings: Settings) -> Settings:
 
 
 def flush(c: TestClient, now: float | None = None) -> None:
-    c.portal.call(c.app.state.clients.flush, now)  # ty: ignore[unresolved-attribute]
+    assert c.portal is not None  # set only inside `with TestClient(...)`
+    c.portal.call(c.app.state.clients.flush, now)
 
 
 def test_two_browsers_on_one_address_are_two_sessions(app_settings):

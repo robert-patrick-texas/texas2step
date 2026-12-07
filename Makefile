@@ -19,14 +19,14 @@ test:
 	uv run pytest -n 8 --dist loadgroup
 
 lint:
-	uv run ruff check src tests scripts packaging deploy
-	uv run ruff format --check src tests scripts packaging deploy
-	uv run ty check src scripts packaging deploy
+	uv run ruff check src tests scripts packaging deploy hatch_build.py
+	uv run ruff format --check src tests scripts packaging deploy hatch_build.py
+	uv run ty check src tests scripts packaging deploy hatch_build.py
 	cd web && npx tsc --noEmit
 
 fmt:
-	uv run ruff format src tests scripts packaging deploy
-	uv run ruff check --fix src tests scripts packaging deploy
+	uv run ruff format src tests scripts packaging deploy hatch_build.py
+	uv run ruff check --fix src tests scripts packaging deploy hatch_build.py
 
 check: lint test t2s-test
 

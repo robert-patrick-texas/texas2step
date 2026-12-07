@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import uuid
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -178,9 +179,7 @@ def test_a_server_that_couldnt_keep_up_isnt_the_clients_fault():
 
 
 def request(headers: dict[str, str], client=("127.0.0.1", 40000), server=("127.0.0.1", 8080)):
-    app = type("App", (), {})()
-    app.state = type("State", (), {})()
-    app.state.settings = Settings()
+    app = SimpleNamespace(state=SimpleNamespace(settings=Settings()))
     raw = [(k.lower().encode(), v.encode()) for k, v in headers.items()]
     scope = {"type": "http", "headers": raw, "client": client, "server": server, "app": app}
     return Request(scope)

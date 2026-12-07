@@ -94,6 +94,7 @@ def test_burst_ratio_and_longest_run():
 
 def test_a_clean_path_is_excellent():
     call = call_quality(loss([20.0] * 500))
+    assert call is not None
     assert call["basis"] == "round trip"
     # Every other probe at 10 ms is a call's 20 ms packet.
     assert (call["packets"], call["interval_ms"]) == (250, 20.0)
@@ -110,19 +111,21 @@ def test_late_probes_count_as_lost():
     packets[100] = 20.0 + 61  # past the 60 ms buffer
     packets[200] = 20.0 + 59  # just in time
     call = call_quality(loss(packets))
+    assert call is not None
     assert call["late"] == 1
     assert call["late_pct"] == pytest.approx(0.2)
     assert call["impaired_pct"] == pytest.approx(0.2)
 
 
 def test_bursts_cost_more_than_the_same_loss_spread_out():
-    spread = [20.0] * 500
+    spread: list[float | None] = [20.0] * 500
     for i in range(0, 500, 50):  # ten lone losses, all on a call's packets
         spread[i] = None
-    burst = [20.0] * 500
+    burst: list[float | None] = [20.0] * 500
     for i in range(100, 110):  # the same ten in one 100 ms outage
         burst[i] = None
     a, b = call_quality(loss(spread)), call_quality(loss(burst))
+    assert a is not None and b is not None
     assert a["impaired_pct"] == b["impaired_pct"] == 2.0
     assert a["longest_gap_ms"] == 20 and b["longest_gap_ms"] == 100
     assert b["burst_ratio"] > a["burst_ratio"]
@@ -130,28 +133,34 @@ def test_bursts_cost_more_than_the_same_loss_spread_out():
 
 
 def test_one_gap_rates_down_what_the_score_calls_excellent():
-    packets = [20.0] * 500
+    packets: list[float | None] = [20.0] * 500
     for i in range(100, 114):  # 140 ms without a word: 7 of a call's packets
         packets[i] = None
     call = call_quality(loss(packets))
+    assert call is not None
     assert call["longest_gap_ms"] == 140
     # 2.8 % lost barely moves the E-model, but a caller hears the gap.
     assert call["mos"] >= 4.0
     assert call["mos_rating"] in ("excellent", "good")
     assert call["rating"] == "good"
     packets[114:124] = [None] * 10  # 240 ms: a syllable gone
-    assert call_quality(loss(packets))["rating"] == "fair"
+    call = call_quality(loss(packets))
+    assert call is not None and call["rating"] == "fair"
 
 
 def test_the_call_view_follows_the_probe_spacing():
-    assert call_quality(loss([20.0] * 100, interval_ms=20))["packets"] == 100
-    assert call_quality(loss([20.0] * 100, interval_ms=5))["packets"] == 25
-    assert call_quality(loss([20.0] * 100, interval_ms=50))["interval_ms"] == 50
+    call = call_quality(loss([20.0] * 100, interval_ms=20))
+    assert call is not None and call["packets"] == 100
+    call = call_quality(loss([20.0] * 100, interval_ms=5))
+    assert call is not None and call["packets"] == 25
+    call = call_quality(loss([20.0] * 100, interval_ms=50))
+    assert call is not None and call["interval_ms"] == 50
 
 
 def test_long_delay_lowers_the_score():
     near = call_quality(loss([20.0] * 100))
     far = call_quality(loss([300.0] * 100))
+    assert near is not None and far is not None
     assert far["delay_ms"] == 230
     assert far["mos"] < near["mos"]
 
@@ -215,6 +224,7 @@ def stamped(n, up=None, down=None, lost_up=(), lost_down=(), offset=1000.0, tota
 
 def test_one_way_takes_out_the_clocks_and_places_losses():
     ways = one_way(*stamped(10, up={3: 70}, down={5: 20}, lost_up={2}, lost_down={7}))
+    assert ways is not None
     assert ways["up_ms"] == [0, 0, None, 70, 0, 0, 0, None, 0, 0]
     assert ways["down_ms"] == [0, 0, None, 0, 0, 20, 0, None, 0, 0]
     assert ways["lost_upstream"] == [2]  # 7 reached the server, and its echo was lost
@@ -223,25 +233,29 @@ def test_one_way_takes_out_the_clocks_and_places_losses():
 def test_one_way_with_losses_at_both_ends():
     # Lost on the way there before the first echo, and after the last.
     ways = one_way(*stamped(10, lost_up={0, 1, 9}))
-    assert ways["lost_upstream"] == [0, 1, 9]
+    assert ways is not None and ways["lost_upstream"] == [0, 1, 9]
     # One lost each way in the same gap: which went which way can't be told, and the
     # one lost on the way there is taken to be the first.
     ways = one_way(*stamped(10, lost_up={9}, lost_down={8}))
-    assert ways["lost_upstream"] == [8]
+    assert ways is not None and ways["lost_upstream"] == [8]
     # Without the server's total, the probes after the last echo count as lost there.
     sent, server, back, counts, _ = stamped(10, lost_down={8, 9})
-    assert one_way(sent, server, back, counts, None)["lost_upstream"] == [8, 9]
-    assert one_way(sent, server, back, counts, 10)["lost_upstream"] == []
+    ways = one_way(sent, server, back, counts, None)
+    assert ways is not None and ways["lost_upstream"] == [8, 9]
+    ways = one_way(sent, server, back, counts, 10)
+    assert ways is not None and ways["lost_upstream"] == []
     assert one_way([0.0], [None], [None], [None], 0) is None
 
 
 def test_a_gap_in_one_direction_rates_that_direction():
     n = 1000
     ways = one_way(*stamped(n, lost_down=set(range(400, 408))))  # 80 ms gone on the way back
+    assert ways is not None
     loss_result = {**loss([10.0] * n), **ways}
     for i in range(400, 408):
         loss_result["packets"][i] = None
     call = call_quality(loss_result)
+    assert call is not None
     assert call["basis"] == "each way"
     assert call["up"]["impaired_pct"] == 0 and call["up"]["rating"] == "excellent"
     assert call["down"]["longest_gap_ms"] == 80 and call["down"]["rating"] == "good"
@@ -253,7 +267,9 @@ def test_a_gap_in_one_direction_rates_that_direction():
 def test_late_one_way_is_late_only_that_way():
     n = 500
     ways = one_way(*stamped(n, up={i: 80 for i in range(0, 500, 10)}))  # 50 late upstream
+    assert ways is not None
     call = call_quality({**loss([10.0] * n), **ways})
+    assert call is not None
     assert call["up"]["late"] == 50 and call["down"]["late"] == 0
     assert call["worse"] == "up"
     assert call["late"] == 50 and call["late_pct"] == 10.0
@@ -281,6 +297,7 @@ def test_responsiveness_by_the_drafts_method():
         "loaded_probes": [60.0] * 40,
     }
     got = responsiveness({"latency": {"setup_ms": 25.0}, "download": download, "upload": upload})
+    assert got is not None
     assert got["basis"] == "ippm" and got["idle_setup_ms"] == 25.0
     assert got["download"] == {
         "rpm": 4500,  # the mean of 6,000 (10 ms) and 3,000 (20 ms)
@@ -297,7 +314,8 @@ def test_responsiveness_by_the_drafts_method():
     assert (got["rpm"], got["download_rpm"], got["upload_rpm"]) == (1250, 4500, 1250)
     # Plain HTTP: a new connection takes 2 steps.
     plain = {"connections": {"setup_ms": [20.0], "lost": 0, "tls": False}}
-    assert responsiveness({"download": plain})["download"]["foreign_rpm"] == 6000
+    got = responsiveness({"download": plain})
+    assert got is not None and got["download"]["foreign_rpm"] == 6000
 
 
 def test_place_takes_each_loss_from_the_servers_record():
@@ -306,17 +324,19 @@ def test_place_takes_each_loss_from_the_servers_record():
     # and 8 and 9, after the last it got, on the way there too.
     seen = {"from": 0, "to": 7, "missing": [[1, 1], [5, 5]], "held": [], "more": False}
     got = place(packets, seen)
+    assert got is not None
     assert got["lost_upstream"] == [1, 5, 8, 9] and got["lost_downstream"] == [2]
     assert (got["up_lost"], got["down_lost"], got["placed"]) == (4, 1, "seen")
     assert got["up_loss_pct"] == 40.0 and got["down_loss_pct"] == pytest.approx(100 / 6)
     # An answer that stopped short leaves those after it unplaced; one held back is neither.
     short = place(packets, seen | {"more": True, "held": [[2, 2]]})
-    assert short["lost_upstream"] == [1, 5] and short["lost_downstream"] == []
+    assert short is not None and short["lost_upstream"] == [1, 5] and short["lost_downstream"] == []
 
 
 def test_place_without_the_record_follows_the_counts():
     packets = [None, 10.0, None, None]
     got = place(packets, None, [0])
+    assert got is not None
     assert got["lost_upstream"] == [0] and got["lost_downstream"] == [2, 3]
     assert got["placed"] == "counted"
     assert place(packets) is None

@@ -13,6 +13,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -134,12 +135,13 @@ def test_periods_follow_the_organizations_time_zone():
     late = datetime(2026, 10, 22, 3, 30, tzinfo=UTC)  # 23:30 on the 21st in New York
     day = codes().period(late)
     assert day.id == "2026-10-21"
-    assert day.end == datetime(2026, 10, 22, tzinfo=day.end.tzinfo)
+    assert day.end is not None and day.end == datetime(2026, 10, 22, tzinfo=day.end.tzinfo)
     assert codes(zone="UTC").period(late).id == "2026-10-22"
     week = codes("weekly").period(late)
+    assert week.start is not None
     assert (week.id, week.start.weekday()) == ("2026-W43", 0)  # Monday 2026-10-19
     month = codes("monthly").period(late)
-    assert month.id == "2026-10" and month.end.month == 11
+    assert month.id == "2026-10" and month.end is not None and month.end.month == 11
     assert codes("fixed").period(late) == access.Period("fixed", None, None)
     assert codes("fixed").current(late).code == codes("fixed").current(late + timedelta(400)).code
 
@@ -147,6 +149,7 @@ def test_periods_follow_the_organizations_time_zone():
 def test_the_previous_code_works_for_a_day():
     c = codes()
     start = c.period(datetime(2026, 10, 22, 12, tzinfo=UTC)).start
+    assert start is not None
     yesterday = c.current(start - timedelta(hours=1)).code
     today = c.current(start + timedelta(hours=1))
     assert today.previous == yesterday and today.code != yesterday
@@ -158,6 +161,7 @@ def test_the_previous_code_works_for_a_day():
     # A weekly code: last week's works on Monday, not on Wednesday.
     w = codes("weekly")
     monday = w.period(start).start
+    assert monday is not None
     assert w.current(monday + timedelta(hours=12)).previous
     assert w.current(monday + timedelta(days=2)).previous is None
 
@@ -165,6 +169,7 @@ def test_the_previous_code_works_for_a_day():
 def test_a_shuffle_changes_the_codes_and_drops_the_previous_one():
     c = codes()
     start = c.period(datetime(2026, 10, 22, 12, tzinfo=UTC)).start
+    assert start is not None
     noon = start + timedelta(hours=12)
     before = c.current(noon)
     assert c.code_for(before.period, "") == before.code  # no shuffle: the codes as ever
@@ -173,6 +178,7 @@ def test_a_shuffle_changes_the_codes_and_drops_the_previous_one():
     assert shuffled.code != before.code and shuffled.previous is None
     assert c.check(shuffled.code, noon, "0123456789abcdef", at)
     assert not c.check(before.code, noon, "0123456789abcdef", at)
+    assert before.previous is not None
     assert not c.check(before.previous, noon, "0123456789abcdef", at)
     assert c.current(noon, "fedcba9876543210", at).code != shuffled.code
     # The next day, the shuffled code is yesterday's, still working for a day.
@@ -472,7 +478,7 @@ def test_a_site_can_ask_less_or_more_of_a_support_phrase(tmp_path, key_file):
     phrases.write_text(
         '[[phrase]]\nname = "alice"\nphrase = "copper lanterns"\nscope = "support"\n'
     )
-    base = {
+    base: dict[str, Any] = {
         "access_code": "daily",
         "access_key_file": str(key_file),
         "access_phrases_file": str(phrases),
@@ -494,12 +500,13 @@ def test_the_support_settings_keep_to_the_floor():
     assert access.support_rule(Settings()) == access.SUPPORT_RULE
     Settings(access_support_words=2, access_support_letters=12)
     Settings(access_support_words=20, access_support_letters=100)
-    for kw, said in (
+    cases: tuple[tuple[dict[str, Any], str], ...] = (
         ({"access_support_words": 1}, "access_support_words: expected 2 to 20 words"),
         ({"access_support_words": 21}, "access_support_words: expected 2 to 20 words"),
         ({"access_support_letters": 11}, "access_support_letters: expected 12 to 100 letters"),
         ({"access_support_letters": 101}, "access_support_letters: expected 12 to 100 letters"),
-    ):
+    )
+    for kw, said in cases:
         with pytest.raises(ValueError, match=said):
             Settings(**kw)
 
@@ -671,14 +678,15 @@ def key_file(tmp_path):
     return path
 
 
-def gated(tmp_path, key_file, **kw) -> TestClient:
+def gated(tmp_path, key_file, *, access_code="daily", **kw) -> TestClient:
     settings = Settings(
         results_path=str(tmp_path / "r.db"),
         trusted_proxies=["testclient"],  # so X-Forwarded-For names the visitor
         access_key_file=str(key_file),
         access_phrases_file=str(tmp_path / "access-phrases.toml"),
         access_lockouts_file=str(tmp_path / "access.db"),
-        **({"access_code": "daily"} | kw),
+        access_code=access_code,
+        **kw,
     )
     return TestClient(create_app(settings))
 
@@ -1406,14 +1414,18 @@ def test_the_shuffle_command(tmp_path, key_file, monkeypatch, capsys):
         cli.main(["access", *args, "--config", conf])
         return capsys.readouterr().out
 
-    code = re.search(r"Today's code: +(\S+)", access_cli("show"))[1]
+    found = re.search(r"Today's code: +(\S+)", access_cli("show"))
+    assert found is not None
+    code = found[1]
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))  # no terminal to ask on
     with pytest.raises(SystemExit, match="add --yes to shuffle the codes"):
         access_cli("shuffle")
     with pytest.raises(SystemExit, match="--to: expected the 16 letters and digits"):
         access_cli("shuffle", "--to", "nope")
     out = access_cli("shuffle", "--yes")
-    new = re.search(r"Today's code is now (\S+);", out)[1]
+    found = re.search(r"Today's code is now (\S+);", out)
+    assert found is not None
+    new = found[1]
     assert new != code and "Passes already given keep working" in out
     shown = access_cli("show")
     assert re.search(rf"Today's code: +{re.escape(new)} ", shown)
@@ -1616,7 +1628,7 @@ def test_the_journal_never_shows_a_pass(tmp_path, key_file, caplog):
 def test_access_settings_that_cant_work(tmp_path):
     with pytest.raises(ValueError, match=r"access\.key is missing"):
         create_app(Settings(access_code="daily", access_key_file=str(tmp_path / "access.key")))
-    for kw, said in (
+    cases: tuple[tuple[dict[str, Any], str], ...] = (
         ({"access_code": "hourly"}, "access_code: expected one of"),
         ({"access_timezone": "Mars/Base"}, "isn't a time zone"),
         ({"access_digits": 1}, "access_digits"),
@@ -1631,7 +1643,8 @@ def test_access_settings_that_cant_work(tmp_path):
             },
             "keep page_test, page_monitor or page_diag shown",
         ),
-    ):
+    )
+    for kw, said in cases:
         with pytest.raises(ValueError, match=said):
             Settings(**kw)
 
@@ -1645,12 +1658,14 @@ def test_result_ids_read_well_over_the_phone(tmp_path):
     store = ResultStore(str(tmp_path / "r.db"), 100)
     saved = store.add({"version": 1}, "203.0.113.9")["id"]
     for said in (saved, saved.upper(), saved.replace("-", ""), saved.replace("-", " ")):
-        assert store.get(said)["id"] == saved
+        got = store.get(said)
+        assert got is not None and got["id"] == saved
     # An ID from before: as it was.
     store._db.execute(
         "UPDATE results SET id = 'aB3_x-9Q', payload = json_set(payload, '$.id', 'aB3_x-9Q')"
     )
-    assert store.get("aB3_x-9Q")["id"] == "aB3_x-9Q" and store.get("ab3x9q") is None
+    got = store.get("aB3_x-9Q")
+    assert got is not None and got["id"] == "aB3_x-9Q" and store.get("ab3x9q") is None
     store.close()
 
 
@@ -1702,7 +1717,9 @@ def test_access_show_and_words(tmp_path, key_file, capsys):
     cli.main(["access", "show", "--config", conf])
     out = capsys.readouterr().out
     assert "Access codes: weekly, changing at midnight on Mondays, America/New_York." in out
-    code = re.search(r"This week's code: +(\S+)", out)[1]
+    found = re.search(r"This week's code: +(\S+)", out)
+    assert found is not None
+    code = found[1]
     assert re.fullmatch(r"[a-z]+\.[a-z]+\.\d\d", code)
     assert "512 drawn from the built-in list by the key" in out
     assert re.search(r"Fingerprint: +[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}", out)
@@ -1719,7 +1736,9 @@ def test_access_show_and_words(tmp_path, key_file, capsys):
 def test_access_show_code_only(tmp_path, key_file, capsys):
     conf = config_file(tmp_path, key_file, access_code="daily", internal_networks=["10.0.0.0/8"])
     cli.main(["access", "show", "--config", conf])
-    shown = re.search(r"Today's code: +(\S+)", capsys.readouterr().out)[1]
+    found = re.search(r"Today's code: +(\S+)", capsys.readouterr().out)
+    assert found is not None
+    shown = found[1]
     cli.main(["access", "show", "--code-only", "--config", conf])
     assert capsys.readouterr().out == shown + "\n"  # the code alone, for a script
 

@@ -6,6 +6,7 @@ import time
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.types import Message
 
 from texas2step import __version__, payload
 from texas2step.app import create_app
@@ -368,7 +369,9 @@ def test_pages_say_which_scripts_and_servers_they_may_use(tmp_path):
         explorer = c.get("/api/docs")
     policy = dict(part.split(" ", 1) for part in r.headers["content-security-policy"].split("; "))
     # The page's one inline script (its theme, before the first paint), by its hash.
-    inline = re.search(r"<script>(.*?)</script>", r.text, re.S).group(1)
+    script = re.search(r"<script>(.*?)</script>", r.text, re.S)
+    assert script is not None
+    inline = script.group(1)
     digest = base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
     assert policy["script-src"] == f"'self' 'sha256-{digest}'"
     assert policy["connect-src"].split() == [
@@ -434,12 +437,12 @@ async def test_upload_abandoned_by_the_client_is_not_an_error(settings):
             {"type": "http.disconnect"},
         ]
     )
-    sent: list[dict] = []
+    sent: list[Message] = []
 
     async def receive() -> dict:
         return next(messages)
 
-    async def send(message: dict) -> None:
+    async def send(message: Message) -> None:
         sent.append(message)
 
     scope = {
@@ -604,7 +607,9 @@ def test_branding_is_written_into_the_page(tmp_path):
         assert org + "Acme IT</a>" in page
         assert '<a href="mailto:noc@acme.example">Email</a>' in page
         assert "Powered by" in page and 'class="bm-star"' not in page
-        src = re.search(r'<img class="brand-mark" src="([^"]+)"', page).group(1)
+        mark = re.search(r'<img class="brand-mark" src="([^"]+)"', page)
+        assert mark is not None
+        src = mark.group(1)
         r = c.get("/" + src)  # relative to <base href="/">
         assert r.status_code == 200
         assert r.headers["content-type"].startswith("image/svg+xml")
@@ -635,7 +640,9 @@ def test_own_footer_is_written_into_the_page(tmp_path):
     )
     with TestClient(create_app(settings)) as c:
         page = c.get("/").text
-    footer = re.search(r'<div class="own-footer">.*?</nav></div></div>', page, re.S).group(0)
+    found = re.search(r'<div class="own-footer">.*?</nav></div></div>', page, re.S)
+    assert found is not None
+    footer = found.group(0)
     assert "<p>© 2026 Acme &lt;IT&gt;.<br />For official use only.</p>" in footer
     assert '<p>Report outages to the <a href="tel:5550100">NOC</a> or the ' in footer
     assert (
