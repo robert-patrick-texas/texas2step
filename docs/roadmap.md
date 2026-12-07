@@ -217,8 +217,11 @@ Ways to run a server beyond the Debian package on an Ubuntu host.
   message that tells the server to skip packets, though they arrived. Over a round trip
   longer than the 20 ms between a call's packets, that is about one for each probe, and a
   Voice call moves about 1.3 times what a browser's does. Since 2.19.2, the server no
-  longer answers each one; before, the two traded them hundreds of times a second. The fix belongs in pion: give a packet up only when it would be sent again. To
-  decide: offering that upstream.
+  longer answers each one; before, the two traded them hundreds of times a second. The fix
+  belongs in pion: give a packet up only when it would be sent again. pion/sctp
+  [issue #505](https://github.com/pion/sctp/issues/505) reports it, and two open pull
+  requests there fix it. Once a pion/sctp release has the fix, `make upgrade` brings it
+  into t2s.
 - [ ] **Wi-Fi details.** For walking a building with Monitor on a laptop: `t2s monitor`
   could show the signal strength, channel, band and access point beside its round trip and
   loss, so a loss spike shows with the signal it came with. A browser can't read these.
