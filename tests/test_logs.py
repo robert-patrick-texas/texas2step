@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -70,38 +71,56 @@ def test_an_unhandled_error_logs_500(settings, caplog):
 
 
 @pytest.mark.parametrize("debug", [False, True])
-def test_serve_logs_failures_and_with_debug_everything(tmp_path, free_port, debug):
+def test_serve_logs_failures_and_with_debug_everything(tmp_path, debug):
     config = tmp_path / "config.toml"
-    config.write_text(f'results_path = "{tmp_path / "r.db"}"\ndebug = {str(debug).lower()}\n')
+    # The files the server writes go in tmp_path, not in /run or /var/lib.
+    config.write_text(
+        f'results_path = "{tmp_path / "r.db"}"\n'
+        f'clients_file = "{tmp_path / "clients.db"}"\n'
+        f'cpu_file = "{tmp_path / "cpu.db"}"\n'
+        f"debug = {str(debug).lower()}\n"
+    )
     env = {k: v for k, v in os.environ.items() if not k.startswith("TEXAS2STEP_")}
     serve = [sys.executable, "-m", "texas2step", "serve", "--host", "127.0.0.1"]
-    proc = subprocess.Popen(
-        [*serve, "--port", str(free_port), "--config", str(config)],
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    base = f"http://127.0.0.1:{free_port}"
+    # Port 0: the server binds a free port itself and logs it. A port probed and let go
+    # first could go to another xdist worker meanwhile. stderr goes to a file, which the
+    # test reads for the port while the server runs, and whole at the end.
+    log = tmp_path / "stderr.log"
+    with log.open("w") as stderr:
+        proc = subprocess.Popen(
+            [*serve, "--port", "0", "--config", str(config)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            text=True,
+        )
     try:
         deadline = time.monotonic() + 15
-        while True:
-            try:
-                httpx.get(base + "/api/v1/health", timeout=1)
-                break
-            except httpx.TransportError:
-                assert proc.poll() is None and time.monotonic() < deadline, "server didn't start"
-                time.sleep(0.1)
+        running = re.compile(r"Uvicorn running on http://127\.0\.0\.1:(\d+) ")
+        while not (started := running.search(log.read_text())):
+            assert proc.poll() is None and time.monotonic() < deadline, (
+                f"server didn't start:\n{log.read_text()}"
+            )
+            time.sleep(0.1)
+        port = started[1]
+        base = f"http://127.0.0.1:{port}"
+        httpx.get(base + "/api/v1/health")
         # From 127.0.0.1, a trusted proxy by default, as nginx would be.
         who = {"x-forwarded-for": "203.0.113.7"}
         assert httpx.get(base + "/api/v1/ping", headers=who).status_code == 200
         assert httpx.get(base + "/api/v1/nope", headers=who).status_code == 404
-        with connect(f"ws://127.0.0.1:{free_port}/api/v1/ws", additional_headers=who) as ws:
+        with connect(f"ws://127.0.0.1:{port}/api/v1/ws", additional_headers=who) as ws:
             ws.send("hi")
             assert ws.recv() == "hi"
     finally:
         proc.terminate()
-        out, err = proc.communicate(timeout=15)
+        try:
+            out, _ = proc.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.kill()  # never left running
+            proc.communicate()
+            raise
+    err = log.read_text()
     assert out == ""
     assert "Application startup complete" in err
     requests = [line for line in err.splitlines() if " - " in line]
