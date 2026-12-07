@@ -54,7 +54,7 @@ jobs:
         run: uv build --out-dir dist
 
       - name: Check the metadata PyPI will show
-        run: uvx --isolated twine==7.0.0 check --strict dist/*
+        run: uvx --isolated twine@latest check --strict dist/*
 
       - name: Install the wheel on its own, start the server and test it
         env:
