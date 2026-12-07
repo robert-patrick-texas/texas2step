@@ -3,7 +3,7 @@ module github.com/robert-patrick-texas/texas2step/t2s
 go 1.27
 
 require (
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/pion/ice/v4 v4.4.10
 	github.com/pion/logging v0.2.4
 	github.com/pion/webrtc/v4 v4.2.29

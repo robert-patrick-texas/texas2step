@@ -216,9 +216,8 @@ Ways to run a server beyond the Debian package on an Ubuntu host.
   each acknowledgement that finds probes in flight, t2s sends a FORWARD-TSN, an SCTP
   message that tells the server to skip packets, though they arrived. Over a round trip
   longer than the 20 ms between a call's packets, that is about one for each probe, and a
-  Voice call moves about 1.3 times what a browser's does. From the release after 2.19.1,
-  the server no longer answers each one; before, the two traded them hundreds of times a
-  second. The fix belongs in pion: give a packet up only when it would be sent again. To
+  Voice call moves about 1.3 times what a browser's does. Since 2.19.2, the server no
+  longer answers each one; before, the two traded them hundreds of times a second. The fix belongs in pion: give a packet up only when it would be sent again. To
   decide: offering that upstream.
 - [ ] **Wi-Fi details.** For walking a building with Monitor on a laptop: `t2s monitor`
   could show the signal strength, channel, band and access point beside its round trip and
@@ -345,6 +344,22 @@ Worth considering, not urgent, and perhaps not needed.
 ## Done
 
 Newest first. Each release's notes have the details and its upgrade steps.
+
+### [2.19.2](https://github.com/robert-patrick-texas/texas2step/releases/tag/v2.19.2) (2026-12-07)
+
+- [x] **t2s's calls keep to their size over a long path.** Over a round trip longer than
+  20 ms, t2s and the server traded FORWARD-TSN messages hundreds of times a second, so a
+  t2s Voice call moved several times what a browser's does. The server now answers a
+  stale one at most every 0.2 s.
+- [x] **A traffic limit counts a call by the packets it really moves,** both ways, with
+  their headers, for any client, not by a fixed figure for each probe.
+- [x] **Diag's UDP row shows the DTLS version and cipher** even when the browser hides the
+  server's address.
+- [x] **An upgrade restarts texas2step once, not twice.** The install script's checks give
+  up after 5 s on a server that never answers, so `texas2step update` doesn't hang there.
+- [x] **Builds take only the files git tracks:** the Debian package, `make image` and
+  `uv build` stop on any other file, and the documentation site follows symlinks without
+  carrying a private file into it.
 
 ### [2.19.1](https://github.com/robert-patrick-texas/texas2step/releases/tag/v2.19.1) (2026-12-06)
 
