@@ -50,7 +50,18 @@ upgrade:        ## move every component to its newest stable release, then rebui
 	uv sync
 	$(MAKE) web
 
+# The image takes every file in src/ that .dockerignore doesn't list, even one git
+# ignores, so the build stops first when git doesn't track one. The --exclude patterns
+# are .dockerignore's own: keep the two in step.
 image:          ## build the container image texas2step:<version> for this machine (docs/container.md)
+	@untracked=$$(git ls-files --others --exclude='__pycache__/' --exclude='*.py[cod]' \
+	    --exclude='*.db' --exclude='*.db-shm' --exclude='*.db-wal' src) || exit 1; \
+	if [ -n "$$untracked" ]; then \
+	    printf 'error: git does not track these files, and the image would take them:\n%s\n' \
+	        "$$untracked" >&2; \
+	    echo "Commit, move or delete them, then build again." >&2; \
+	    exit 1; \
+	fi
 	@v=$$($(MAKE) -s version); docker build -t texas2step:$$v --build-arg VERSION=$$v .
 
 version:        ## print the version; it is set only in src/texas2step/__init__.py

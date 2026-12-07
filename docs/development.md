@@ -311,6 +311,9 @@ nftables output.
 make image        # or: docker build -t texas2step:<version> --build-arg VERSION=<version> .
 ```
 
+`make image` first stops when `src/` holds a file git doesn't track: the image would take
+it. A plain `docker build` doesn't check.
+
 The [Dockerfile](../Dockerfile) builds in two stages, both on Ubuntu 26.04:
 
 * The first runs `packaging/build-runtime.sh /opt/texas2step`, as
@@ -498,6 +501,9 @@ uv build --out-dir build/pypi
 UV_PUBLISH_TOKEN=<token> uv publish build/pypi/*
 rm -rf build/pypi
 ```
+
+In a git clone, `uv build` stops when the sdist or the wheel would take a file git doesn't
+track (`hatch_build.py`).
 
 `texas2step update` finds the two files on the release by their names
 (`texas2step-<version>-<revision>-<arch>.deb` and `texas2step-setup`) and checks each

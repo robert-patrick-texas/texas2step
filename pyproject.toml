@@ -91,6 +91,9 @@ packages = ["src/texas2step"]
 [tool.hatch.build.targets.sdist]
 include = ["src/texas2step", "README.md", "deploy", "docs"]
 
+# In a git clone, a build takes only the files git tracks (hatch_build.py).
+[tool.hatch.build.hooks.custom]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

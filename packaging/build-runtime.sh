@@ -47,7 +47,8 @@ print(runpy.run_path(sys.argv[1])["build_time_vars"]["prefix"])' \
 uv venv --quiet --relocatable --python "$python" "$venv"
 UV_PROJECT_ENVIRONMENT="$venv" uv sync --quiet --locked --no-default-groups \
     --no-install-project --python "$python"
-uv build --quiet --wheel --out-dir "$wheel"
+# Not --quiet: it hides why a build stops, such as the files hatch_build.py lists.
+uv build --wheel --out-dir "$wheel"
 # --no-cache: uv would otherwise reuse a wheel it cached for this same version number
 # from an earlier build, and ship stale code.
 uv pip install --quiet --python "$venv/bin/python" --no-deps --no-index --no-cache \

@@ -3,12 +3,14 @@
 !.python-version
 !packaging/build-runtime.sh
 !pyproject.toml
+!hatch_build.py
 !uv.lock
 !README.md
 !LICENSE.md
 !src/
 !deploy/container/
 !deploy/nginx/
+# make image's check of src/ repeats these patterns: keep the two in step.
 **/__pycache__
 **/*.py[cod]
 **/*.db

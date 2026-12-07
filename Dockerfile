@@ -21,7 +21,7 @@ RUN apt-get update \
 COPY --from=uv /uv /usr/local/bin/uv
 
 WORKDIR /src
-COPY .python-version pyproject.toml uv.lock README.md LICENSE.md ./
+COPY .python-version pyproject.toml hatch_build.py uv.lock README.md LICENSE.md ./
 COPY src ./src
 COPY packaging/build-runtime.sh ./packaging/
 # Python only as build-runtime.sh asks for it, from .python-version.
