@@ -275,30 +275,100 @@ async def test_profiles_count_toward_a_traffic_limit(peers):
             control.send(json.dumps({"op": "profile", "name": name}))
             return await asyncio.wait_for(replies.get(), 5)
 
-        # Path probes, as before: echoed and not counted.
+        # Path probes, as before: echoed and not counted, nor is the DTLS handshake.
+        session = echo.sessions[answer["id"]]
         probe.send(bytes(64))
         assert await asyncio.wait_for(echoes.get(), 5) == bytes(64)
+        echo.count(session)
         assert meter.added == []
-        # This server withholds video; voice is counted both ways.
+        # This server withholds video; voice is counted both ways, datagram by datagram.
         assert (await ask("video"))["ok"] is False
         assert await ask("voice") == {"op": "profile", "ok": True, "name": "voice"}
         probe.send(bytes(200))
         await asyncio.wait_for(echoes.get(), 5)
-        assert meter.added == [("outside", 200 + 230, 200 + 150)]  # with headers and acks
-        # Past the limit: the client is told, and only path probes come back.
+        echo.count(session)
+        [(kind, sent, received)] = meter.added
+        # Sent: the echo and an acknowledgement; received: the probe. Each datagram adds
+        # SCTP, DTLS and 28 bytes of IPv4 and UDP headers.
+        assert kind == "outside"
+        assert 200 + 2 * 28 < sent < 1000
+        assert 200 + 28 < received < 1000
+        # Past the limit: the client is told, and only path probes come back, uncounted.
         meter.past = True
         await echo.hold()
         told = await asyncio.wait_for(replies.get(), 5)
         assert told["op"] == "limit" and told["message"] == "Testing temporarily disabled."
+        counted = len(meter.added)
         probe.send(bytes(200))
         probe.send(bytes(64))
         assert await asyncio.wait_for(echoes.get(), 5) == bytes(64)
         assert echoes.empty()
         refused = await ask("voice")
         assert refused["ok"] is False and refused["reason"] == "traffic limit"
-        assert len(meter.added) == 1
+        echo.count(session)
+        assert len(meter.added) == counted
     finally:
         await echo.stop()
+
+
+def test_a_limit_counts_each_datagram_with_its_headers():
+    from types import SimpleNamespace as NS
+
+    from texas2step.rtc import Session
+
+    def session(whose: str, *pairs: tuple[str, int, int, int, int]) -> Session:
+        stats = [
+            NS(
+                local_candidate=NS(host=host),
+                bytes_sent=bs,
+                packets_sent=ps,
+                bytes_received=br,
+                packets_received=pr,
+            )
+            for host, bs, ps, br, pr in pairs
+        ]
+        connection = NS(get_statistics=lambda: stats)
+        return Session(
+            id=whose,
+            pc=NS(sctp=NS(transport=NS(transport=NS(_connection=connection)))),
+            whose=whose,
+        )
+
+    echo = RtcEcho([], max_sessions=1, timeout=60)
+    echo.meter = meter = FakeMeter()
+    # The handshake and path probes are passed over; a voice call's datagrams count, each
+    # with 28 bytes of IPv4 and UDP headers, or 48 of IPv6 and UDP.
+    s = session("outside", ("192.0.2.1", 3000, 6, 2000, 5))
+    echo.count(s)
+    assert meter.added == []
+    s.profile = "voice"
+    s.pc.sctp.transport.transport._connection.get_statistics = lambda: [
+        NS(
+            local_candidate=NS(host="192.0.2.1"),
+            bytes_sent=3500,
+            packets_sent=8,
+            bytes_received=2250,
+            packets_received=6,
+        ),
+        NS(
+            local_candidate=NS(host="2001:db8::1"),
+            bytes_sent=100,
+            packets_sent=1,
+            bytes_received=0,
+            packets_received=0,
+        ),
+    ]
+    echo.count(s)
+    assert meter.added == [("outside", 500 + 2 * 28 + 100 + 48, 250 + 28)]
+    echo.count(s)  # nothing new
+    assert len(meter.added) == 1
+    # A session the limit doesn't count, and one whose connection can't say, add nothing.
+    inside = session("inside", ("192.0.2.1", 3000, 6, 2000, 5))
+    inside.profile = "video"
+    echo.count(inside)
+    unknown = Session(id="u", pc=object(), whose="outside", profile="voice")
+    echo.count(unknown)
+    assert len(meter.added) == 1 and unknown.wire == (0, 0)
 
 
 async def test_profiles_a_server_withholds():

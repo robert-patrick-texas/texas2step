@@ -1065,7 +1065,7 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aioice", specifier = ">=0.12.1" },
+    { name = "aioice", specifier = ">=0.15.1" },
     { name = "aiortc", specifier = ">=1.9" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },

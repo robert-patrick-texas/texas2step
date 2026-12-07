@@ -23,8 +23,9 @@ dependencies = [
     "httpx>=0.27",
     "websockets>=13",
     "aiortc>=1.9",
-    # rtc.py uses aioice directly. 0.12.1 ends a closed connection's checks and connect().
-    "aioice>=0.12.1",
+    # rtc.py uses aioice directly. 0.12.1 ends a closed connection's checks and connect();
+    # 0.15.1 counts each candidate pair's datagrams, which a traffic limit counts.
+    "aioice>=0.15.1",
 ]
 
 [project.urls]

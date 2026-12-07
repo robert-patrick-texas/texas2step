@@ -130,14 +130,19 @@ See [the API](api.md#discovery).
 ## Monitor's call profiles
 
 Monitor's [Voice call and Video call profiles](methodology.md#live-monitor) send a call's
-packets for as long as the page runs, so they count toward the limit too. They are
-counted as the network carries them: each packet with its headers, and the
-acknowledgements the server sends back, as measured over IPv6. A tab left running:
+packets for as long as the page runs, so they count toward the limit too. The server
+counts each UDP packet of the call, both ways, as the network carries it: the call's
+packets, their echoes and the acknowledgements, with their IP and UDP headers. A Chrome
+tab left running, over IPv6:
 
 | Profile | Server sends | Server receives | Both, a day |
 |---|---|---|---|
-| Voice call | 171 kb/s, 1.85 GB a day | 133 kb/s, 1.43 GB a day | 3.3 GB |
-| Video call, 1 Mb/s of video | 1.46 Mb/s, 15.7 GB a day | 1.37 Mb/s, 14.7 GB a day | 30.5 GB |
+| Voice call | 158 kb/s, 1.71 GB a day | 126 kb/s, 1.36 GB a day | 3.1 GB |
+| Video call, 1 Mb/s of video | 1.40 Mb/s, 15.2 GB a day | 1.33 Mb/s, 14.4 GB a day | 29.5 GB |
+
+Over IPv4 a call moves 3% to 8% less. t2s moves more over a path whose round trip is
+longer than 20 ms: in a test at 30 ms, 4.8 times as much for a Voice call and 1.5 times
+as much for a Video call. The limit counts what each call really moves.
 
 When the limit is reached, the server holds those sessions to the small probes of the
 Path profile, which aren't counted, and Monitor says so with the site's message and link.
@@ -169,7 +174,8 @@ profiles. The bill also has:
   | Diag, six rows (HTTP/2, WebSocket and UDP over both families) | 219 MB | 128 MB | 347 MB |
 
   So a month of one Monitor tab at its default rate costs the server about 7.7 GB sent,
-  and a Diag tab 6.6 GB. A Monitor comparing two servers costs each the same. Diag's
+  and a Diag tab 6.6 GB. These were measured with DTLS 1.2. Chrome and Edge now speak
+  DTLS 1.3, whose packets are 15 bytes smaller: up to 10% less. A Monitor comparing two servers costs each the same. Diag's
   HTTP/1.1 and HTTP/3 rows add a request a second each, as its HTTP/2 rows make.
 * **Anything else on the server**: operating system updates, other sites behind the same
   nginx.

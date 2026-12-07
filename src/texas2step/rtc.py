@@ -80,11 +80,10 @@ PROFILES = ("path", "voice", "video")
 PATH_BYTES = 64
 VOICE_BYTES = 300  # the largest voice packet Monitor sends; its video packets are larger
 LIMIT_CHECK = 5.0  # seconds between checks that a counted session is still within a limit
-# A traffic limit counts what the network carries: each probe's bytes, its SCTP, DTLS, UDP
-# and IP headers, and the acknowledgements, which this server sends one of per probe. Per
-# probe, measured over IPv6 for voice and video sessions (IPv4 carries a little less).
-SENT_OVERHEAD = 230
-RECEIVED_OVERHEAD = 150
+# A traffic limit counts what the network carries for voice and video sessions: each UDP
+# datagram, both ways, with its IP and UDP headers. The datagrams hold the probes, their
+# echoes and SCTP's acknowledgements, in DTLS. Clients send different numbers of them.
+HEADERS = {4: 20 + 8, 6: 40 + 8}
 # A browser offers its own addresses as random "<uuid>.local" names. Resolving one takes a
 # multicast DNS query on this server's network, in plain text, and finds nothing unless the
 # browser is on that network: each such name held up the answer by aioice's 1-second wait.
@@ -325,9 +324,26 @@ class Session:
     control: Any = None  # the control channel, to tell the client of a limit reached
     seen: Seen = field(default_factory=Seen)  # which probes arrived, by sequence number
     ending: float | None = None  # when it was told session_max_runtime is up
+    wire: tuple[int, int] = (0, 0)  # datagrams' bytes sent and received, as last counted
 
     def counters(self) -> dict[str, int]:
         return {"rx": self.rx, "tx": self.tx, "rx_bytes": self.rx_bytes}
+
+    def datagrams(self) -> tuple[int, int] | None:
+        """The bytes the session's UDP datagrams carried so far, sent and received, with
+        their IP and UDP headers. None if aioice can't say."""
+        # aioice counts each candidate pair's datagrams, and keeps the pairs after a close.
+        # aiortc has no public way to its connection, as in addresses().
+        try:
+            pairs = self.pc.sctp.transport.transport._connection.get_statistics()
+            sent = received = 0
+            for pair in pairs:
+                header = HEADERS[6 if ":" in pair.local_candidate.host else 4]
+                sent += pair.bytes_sent + header * pair.packets_sent
+                received += pair.bytes_received + header * pair.packets_received
+        except Exception:
+            return None
+        return sent, received
 
     def addresses(self) -> dict[str, Any]:
         """Both ends of the UDP path ICE chose: the client as this server sees it (after
@@ -396,6 +412,17 @@ class RtcEcho:
             and self.meter.counted_for(session.whose)
         )
 
+    def count(self, session: Session) -> None:
+        """Give a traffic limit what the session's datagrams carried since the last call,
+        if it counts the session's profile now. A path profile's bytes are passed over.
+        Call it before the profile changes, and before the session closes."""
+        if self.meter is None or (now := session.datagrams()) is None:
+            return
+        sent, received = (max(0, n - before) for n, before in zip(now, session.wire, strict=True))
+        session.wire = now
+        if (sent or received) and session.profile != "path" and self.counted(session):
+            self.meter.add(session.whose, sent=sent, received=received)
+
     def past_limit(self) -> dict[str, Any] | None:
         """The site's notice while a traffic limit is reached, as a refused test gets it;
         None within it. Reads the limit's file: call it off the event loop."""
@@ -417,6 +444,7 @@ class RtcEcho:
             return {"op": "profile", "ok": False, "reason": "traffic limit", **notice}
         if name == "video" and self.cpu is not None and self.cpu.refusing():
             return {"op": "profile", "ok": False, "reason": "server busy", **self.cpu.notice()}
+        self.count(session)
         session.profile = name
         session.limited = session.voice_only = False
         return {"op": "profile", "ok": True, "name": name}
@@ -461,7 +489,6 @@ class RtcEcho:
                     session.rx_bytes += len(message)
                     session.bytes_in += len(message)
                     session.last_seen = now
-                    counted = session.profile != "path"
                     numbered = isinstance(message, bytes) and len(message) >= SEQ.size
                     seq = SEQ.unpack_from(message)[0] if numbered else None
                     if seq is not None:
@@ -481,11 +508,6 @@ class RtcEcho:
                     channel.send(message)
                     session.tx += 1
                     session.bytes_out += len(message)
-                    if counted and self.meter is not None and session.whose is not None:
-                        n = len(message)
-                        self.meter.add(
-                            session.whose, sent=n + SENT_OVERHEAD, received=n + RECEIVED_OVERHEAD
-                        )
 
             elif channel.label == "control":
                 session.control = channel
@@ -539,6 +561,7 @@ class RtcEcho:
 
     async def _close(self, session: Session) -> None:
         if self.sessions.pop(session.id, None) is not None:
+            self.count(session)
             with contextlib.suppress(Exception):
                 await session.pc.close()
 
@@ -558,6 +581,7 @@ class RtcEcho:
         if not counted or not (notice := await asyncio.to_thread(self.past_limit)):
             return
         for session in counted:
+            self.count(session)
             session.profile = "path"
             session.limited = True
             with contextlib.suppress(Exception):
@@ -566,6 +590,8 @@ class RtcEcho:
     async def _reap(self) -> None:
         while True:
             await asyncio.sleep(LIMIT_CHECK)
+            for session in list(self.sessions.values()):
+                self.count(session)
             await self.hold()
             now = time.monotonic()
             for session in list(self.sessions.values()):
