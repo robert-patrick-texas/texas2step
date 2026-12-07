@@ -1579,6 +1579,8 @@ def install_script(host: Host, p: Plan, opts: Options) -> str:
         out += ["", 'step "Firewall"'] + [shlex.join(cmd) for cmd in p.firewall]
 
     health = f"http://{upstream_addr(*p.listen)}/api/v1/health"
+    # Each curl gives up after 5 s: a server that takes the connection but never answers
+    # would otherwise hold the script, and texas2step update with it, for good.
     out += [
         "",
         'step "Checking"',
@@ -1586,7 +1588,7 @@ def install_script(host: Host, p: Plan, opts: Options) -> str:
         # Not curl | grep -q: grep -q exits at its match, and curl, unable to write the
         # rest, exits 23. With pipefail, that fails the check.
         """    if grep -q '"version":"'"$app_version"'"' \\""",
-        f"        < <(curl -fsS {q(health)} 2>/dev/null); then",
+        f"        < <(curl -fsS --max-time 5 {q(health)} 2>/dev/null); then",
         "        ok=yes; break",
         "    fi",
         "    sleep 1",
@@ -1602,7 +1604,7 @@ def install_script(host: Host, p: Plan, opts: Options) -> str:
         url = p.public + "api/v1/health"
         failed = f"but not through nginx at {p.public}; check the site and nginx -T"
         out += [
-            f"if curl -fsSk --resolve {q(p.resolve)} {q(url)} >/dev/null; then",
+            f"if curl -fsSk --max-time 5 --resolve {q(p.resolve)} {q(url)} >/dev/null; then",
             f"    echo {q('and through nginx at ' + p.public)}",
             "else",
             f"    echo {q(failed)} >&2",
@@ -1619,7 +1621,7 @@ def install_script(host: Host, p: Plan, opts: Options) -> str:
             warn += "and server_name"
             health = family_url + "/api/v1/health"
             out += [
-                f"if curl -fsSk --resolve {q(resolve)} {q(health)} >/dev/null; then",
+                f"if curl -fsSk --max-time 5 --resolve {q(resolve)} {q(health)} >/dev/null; then",
                 f"    echo {q('and as ' + family_url)}",
                 "else",
                 f"    echo {q(warn)} >&2",

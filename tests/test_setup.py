@@ -540,6 +540,9 @@ def test_single_family_urls_are_set_and_their_names_checked():
     script = setup.install_script(h, p, opts)
     assert "--resolve v4.houston.example.net:443:127.0.0.1" in script
     assert f"and as {v4}" in script and "warning: nginx does not answer for" in script
+    # Each check gives up on a server that takes the connection but never answers.
+    curls = [line for line in script.splitlines() if "curl -" in line]
+    assert len(curls) == 4 and all("--max-time 5" in line for line in curls)
 
     # A name that points elsewhere (a CDN proxy?), one with no records yet, and not a URL.
     elsewhere = host(names={"v4.houston.example.net": (["203.0.113.5"], [])})
