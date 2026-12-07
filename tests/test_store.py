@@ -1,8 +1,9 @@
 """The SQLite result store."""
 
 import threading
+from pathlib import Path
 
-from texas2step.store import ResultStore
+from texas2step.store import ResultStore, create_owned
 
 
 def test_workers_can_open_a_new_database_together(tmp_path):
@@ -25,6 +26,15 @@ def test_workers_can_open_a_new_database_together(tmp_path):
         for t in threads:
             t.join()
         assert not errors, errors
+
+
+def test_a_file_another_worker_made_first_is_left_as_it_is(tmp_path, monkeypatch):
+    # Two workers both find no file; the one that creates it second must not fail.
+    path = tmp_path / "cpu.db"
+    path.write_bytes(b"made first")
+    monkeypatch.setattr(Path, "exists", lambda self: False)
+    create_owned(path)
+    assert path.read_bytes() == b"made first"
 
 
 def test_add_and_read_back(tmp_path):
