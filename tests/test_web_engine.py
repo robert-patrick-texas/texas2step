@@ -109,3 +109,57 @@ def test_the_browser_engine_does_as_the_python_engine(browser, kind):
         for d in differences(got, case["want"])
     ]
     assert not found, "\n".join(found[:12])
+
+
+PATH_ENTRY = """
+import { udpPath } from "ENGINE/loss.ts";
+
+const cases = JSON.parse(process.argv[2]);
+const found = cases.map((rows) => udpPath(new Map(rows.map((row) => [row.id, row]))));
+process.stdout.write(JSON.stringify(found));
+"""
+
+
+def test_the_udp_path_keeps_the_dtls_when_the_browser_hides_the_address(tmp_path):
+    # Chromium hides a peer-reflexive candidate's address, as when the server answers
+    # from an address it didn't announce. Diag still shows the DTLS version and cipher.
+    transport = {
+        "id": "T",
+        "type": "transport",
+        "selectedCandidatePairId": "P",
+        "tlsVersion": "FEFC",
+        "dtlsCipher": "TLS_AES_256_GCM_SHA384",
+    }
+    pair = {"id": "P", "type": "candidate-pair", "remoteCandidateId": "R", "localCandidateId": "L"}
+    mine = {"id": "L", "type": "local-candidate", "candidateType": "host", "address": "192.0.2.7"}
+    host = {"id": "R", "type": "remote-candidate", "candidateType": "host"}
+    shown = {**host, "address": "198.51.100.4", "port": 443}
+    hidden = {**host, "candidateType": "prflx", "address": "", "port": 29136}
+    dtls = {"version": "DTLS 1.3", "cipher": "TLS_AES_256_GCM_SHA384"}
+    cases = [
+        [transport, pair, mine, shown],
+        [transport, pair, mine, hidden],
+        [{**transport, "tlsVersion": None, "dtlsCipher": None}, pair, mine, hidden],
+        [],
+    ]
+    entry = tmp_path / "entry.mjs"
+    entry.write_text(PATH_ENTRY.replace("ENGINE", (ROOT / "web" / "src" / "engine").as_posix()))
+    bundle = tmp_path / "bundle.mjs"
+    esbuild = [str(ESBUILD), str(entry), "--bundle", "--format=esm", "--platform=node"]
+    # net.ts reads the page's address as it loads; Node has no document.
+    esbuild.append('--banner:js=globalThis.document ??= { baseURI: "https://example.net/" };')
+    subprocess.run([*esbuild, f"--outfile={bundle}"], check=True, capture_output=True)
+    node = [NODE or "node", str(bundle), json.dumps(cases)]
+    found = json.loads(subprocess.run(node, check=True, capture_output=True, text=True).stdout)
+    assert found == [
+        {
+            "address": "198.51.100.4",
+            "port": 443,
+            "family": "IPv4",
+            "local": "192.0.2.7",
+            "dtls": dtls,
+        },
+        {"address": None, "port": 29136, "family": None, "local": "192.0.2.7", "dtls": dtls},
+        None,
+        None,
+    ]

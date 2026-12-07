@@ -457,9 +457,9 @@ class UdpMethod extends Method {
         this.rtc = probe;
         const [path, seen] = await Promise.all([probe.path(), probe.address()]);
         if (path?.port) this.port = `UDP ${path.port}`;
-        if (path) this.server = path.address;
+        if (path?.address) this.server = path.address;
         const dtls = path?.dtls ? [path.dtls.version, path.dtls.cipher].filter(Boolean).join(" ") : "";
-        this.detail = [dtls, path ? `to ${path.address}` : "", seen?.ip ? `seen from ${hostPort(seen.ip, seen.port)}` : ""].filter(Boolean).join(" · ") || "WebRTC data channel, no retransmits";
+        this.detail = [dtls, path?.address ? `to ${path.address}` : "", seen?.ip ? `seen from ${hostPort(seen.ip, seen.port)}` : ""].filter(Boolean).join(" · ") || "WebRTC data channel, no retransmits";
         this.view.udpPath(this.fam as Fam, path?.address ?? null, path?.port ?? null, seen, path?.local ?? null);
       })
       .catch((err: unknown) => {

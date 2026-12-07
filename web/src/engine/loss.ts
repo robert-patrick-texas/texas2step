@@ -47,11 +47,45 @@ export interface UdpAddress {
 
 /** The UDP path ICE chose, as this browser's own statistics describe it. */
 export interface UdpPath {
-  address: string;
+  address: string | null; // null where the browser hides it, as for a peer-reflexive candidate
   port: number | null;
-  family: "IPv4" | "IPv6";
+  family: "IPv4" | "IPv6" | null;
   local: string | null;
   dtls: { version: string; cipher: string | null } | null;
+}
+
+/** What udpPath() reads: an RTCStatsReport, or a Map of stats in tests. */
+interface Stats {
+  forEach(each: (s: any) => void): void;
+  get(id: string): any;
+}
+
+/**
+ * The UDP path ICE chose, from the connection's stats: the server's address and port,
+ * this computer's own address on it where the browser reveals it (`local`; see
+ * revealed()), and the DTLS version and cipher protecting it where the browser reports
+ * them. Chromium hides the address of a peer-reflexive candidate, as when the server
+ * answers from an address it didn't announce; the rest is kept. Null when it knows
+ * neither an address nor the DTLS.
+ */
+export function udpPath(stats: Stats): UdpPath | null {
+  let pair: { remoteCandidateId?: string; localCandidateId?: string } | undefined;
+  let dtls: UdpPath["dtls"] = null;
+  stats.forEach((s) => {
+    if (s.type === "transport" && s.selectedCandidatePairId) pair = stats.get(s.selectedCandidatePairId);
+    if (s.type === "transport" && (s.tlsVersion || s.dtlsCipher)) dtls = { version: dtlsName(s.tlsVersion), cipher: s.dtlsCipher || null };
+  });
+  stats.forEach((s) => {
+    if (!pair && s.type === "candidate-pair" && s.nominated && s.state === "succeeded") pair = s;
+  });
+  const remote = pair?.remoteCandidateId ? stats.get(pair.remoteCandidateId) : undefined;
+  const address: string | null = remote?.address || remote?.ip || null;
+  if (!address && !dtls) return null;
+  // A host candidate is the interface's own address; a reflexive or relayed one is based on it.
+  const mine = pair?.localCandidateId ? stats.get(pair.localCandidateId) : undefined;
+  const local = revealed(mine?.candidateType === "host" ? (mine.address ?? mine.ip) : mine?.relatedAddress);
+  const family = address ? (address.includes(":") ? "IPv6" : "IPv4") : null;
+  return { address, port: typeof remote?.port === "number" ? remote.port : null, family, local, dtls };
 }
 
 /** RTCTransportStats.tlsVersion, the record version in hex, by name: FEFD is DTLS 1.2. */
@@ -144,29 +178,9 @@ export class RtcProbe {
     return (await this.path())?.family ?? null;
   }
 
-  /**
-   * The UDP path ICE chose: the server's address and port, this computer's own address on
-   * it where the browser reveals it (`local`; see revealed()), and the DTLS version and
-   * cipher protecting it where the browser reports them.
-   */
+  /** The UDP path ICE chose, once the channel is open: see udpPath(). */
   async path(): Promise<UdpPath | null> {
-    const stats = await this.pc.getStats();
-    let pair: { remoteCandidateId?: string; localCandidateId?: string } | undefined;
-    let dtls: UdpPath["dtls"] = null;
-    stats.forEach((s) => {
-      if (s.type === "transport" && s.selectedCandidatePairId) pair = stats.get(s.selectedCandidatePairId);
-      if (s.type === "transport" && (s.tlsVersion || s.dtlsCipher)) dtls = { version: dtlsName(s.tlsVersion), cipher: s.dtlsCipher || null };
-    });
-    stats.forEach((s) => {
-      if (!pair && s.type === "candidate-pair" && s.nominated && s.state === "succeeded") pair = s;
-    });
-    const remote = pair?.remoteCandidateId ? stats.get(pair.remoteCandidateId) : undefined;
-    const address: string | undefined = remote?.address ?? remote?.ip;
-    if (!address) return null;
-    // A host candidate is the interface's own address; a reflexive or relayed one is based on it.
-    const mine = pair?.localCandidateId ? stats.get(pair.localCandidateId) : undefined;
-    const local = revealed(mine?.candidateType === "host" ? (mine.address ?? mine.ip) : mine?.relatedAddress);
-    return { address, port: typeof remote?.port === "number" ? remote.port : null, family: address.includes(":") ? "IPv6" : "IPv4", local, dtls };
+    return udpPath(await this.pc.getStats());
   }
 
   /** Sends probe `seq`, `size` bytes long; when it was sent. On a channel that has closed,
