@@ -66,7 +66,10 @@ jobs:
           test -f /usr/share/bash-completion/completions/t2s
           test -f /usr/share/man/man1/t2s.1.gz
           test "$(/usr/bin/t2s __complete ' =:' 't2s mo')" = monitor
-          /usr/bin/t2s install | grep -q 'came with the t2s package'
+          # Not t2s install | grep -q: grep -q exits at its match, and with pipefail a
+          # write that fails then fails the step.
+          out=$(/usr/bin/t2s install)
+          grep -q 'came with the t2s package' <<<"$out"
           sudo dpkg -V t2s
           sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y -q t2s
           test ! -e /usr/bin/t2s
