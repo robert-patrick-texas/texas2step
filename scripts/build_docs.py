@@ -12,8 +12,10 @@ that does not resolve fails the build, so CI catches documentation rot.
 A file git ignores is left out. Notes a developer keeps beside the tree, listed in
 .gitignore, are never committed, and a site built from the working folder must not turn
 them into pages or copy them either. A link or image that points at such a file fails
-the build. Outside a git repository (a source archive), nothing is left out. In a
-repository, the build stops when git is missing or fails.
+the build. A path counts both where it sits and where it leads, past every symlink. A
+path that leads outside the repository or into .git is private too. Outside a git
+repository (a source archive), only those are left out. A public page or link that leads
+nowhere fails the build. In a repository, the build stops when git is missing or fails.
 
 The output uses relative URLs only and no JavaScript, so it works on GitHub Pages, behind
 a web server under any path, and straight from the file system.
@@ -22,6 +24,7 @@ a web server under any path, and straight from the file system.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import html
 import os
@@ -145,6 +148,39 @@ def link_target(src: PurePosixPath, path: str) -> PurePosixPath:
     return PurePosixPath(posixpath.normpath(joined))
 
 
+def real_path(root: Path, path: PurePosixPath) -> PurePosixPath | None:
+    """Where ``path`` leads in the repository once every symlink is followed.
+
+    None means outside the repository: the path climbs out of it, or a symlink leads out.
+    A symlink can also lead into a folder git ignores, so the build checks the real path.
+    git refuses a path through a symlinked folder, and GitHub has no address through one,
+    so the build links the real path too.
+
+    Raises ValueError, with the reason, when the path leads nowhere: a symlink loop, or a
+    NUL character in its name.
+    """
+    if path.parts[:1] == ("..",):
+        return None
+    base = root.resolve()
+    try:
+        # Only a strict resolve reports a symlink loop on Python 3.13 and later.
+        real = (root / path).resolve(strict=True)
+    except (FileNotFoundError, NotADirectoryError):
+        # A missing file: resolve what exists. The build reports a link to it.
+        real = (root / path).resolve()
+    except (OSError, RuntimeError) as error:
+        # A symlink loop: OSError since Python 3.13, RuntimeError before. OSError can also
+        # be a name too long, or a folder the build may not open. The reason leaves out
+        # the file name: that could tell where a private symlink leads.
+        loop = isinstance(error, RuntimeError) or error.errno == errno.ELOOP
+        raise ValueError("a symlink loop" if loop else str(error.strerror).lower()) from error
+    except ValueError as error:
+        raise ValueError("a NUL character in its name") from error
+    if not real.is_relative_to(base):
+        return None
+    return PurePosixPath(real.relative_to(base).as_posix())
+
+
 def slugify(text: str) -> str:
     """GitHub's heading anchors (github-slugger): lower case, punctuation dropped."""
     return re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
@@ -184,23 +220,56 @@ def render_table_close(self: Any, tokens: list[Token], idx: int, options: Any, e
 
 
 def ignored(root: Path, paths: list[PurePosixPath]) -> set[PurePosixPath]:
-    """Those of ``paths`` that git ignores. git never reports a file it tracks.
+    """Those of ``paths`` that are private: git ignores them, or they lead out of the repository.
 
-    Outside a git repository (a source archive), nothing is ignored. In a repository, the
-    build stops when git is missing or fails: git may refuse a repository that another
-    user owns, and the build must not then publish the files it cannot check.
+    A path counts both where it sits and where it leads (real_path). So a symlink is private
+    when git ignores its own name, which can hold a server's name, or the file it leads to.
+    A path into any .git folder is private too. A path that leads nowhere (a symlink loop)
+    counts only where it sits: if that is public, the build reports it as broken. git never
+    reports a file it tracks.
+
+    Outside a git repository (a source archive), git ignores nothing, and only those other
+    paths are private. In a repository, the build stops when git is missing or fails: git
+    may refuse a repository that another user owns, and the build must not then publish the
+    files it cannot check.
     """
+
+    def places(path: PurePosixPath) -> list[PurePosixPath | None]:
+        """Where ``path`` sits (the real path of its folder, and its name) and where it leads.
+
+        None stands for a place that is private whatever git says: outside the repository,
+        or in any .git folder, a nested clone's too. A place that leads nowhere is left out.
+        A name with a NUL character has no place: git would split it.
+        """
+        if "\0" in str(path):
+            return []
+        found: list[PurePosixPath | None] = []
+        for start, name in ((path.parent, path.name), (path, "")):
+            try:
+                where = real_path(root, start)
+            except ValueError:
+                # The system may still open what Python cannot follow, such as a real path
+                # longer than Python can check: then it is private.
+                if os.path.exists(root / start):
+                    found.append(None)
+                continue
+            found.append(None if where is None or ".git" in where.parts else where / name)
+        return found
+
+    where = {path: places(path) for path in paths}
+    private = {path for path in paths if None in where[path]}
+    asked = sorted({place for path in paths for place in where[path] if place is not None})
     git = shutil.which("git")
-    if not paths:
-        return set()
+    if not asked:
+        return private
     if git is None:
-        # A source archive has no .git, and nothing in it is left out. A clone needs git.
+        # A source archive has no .git, so git leaves nothing in it out. A clone needs git.
         if (root / ".git").exists():
             sys.exit("git is not installed, so the build cannot tell which files to leave out")
-        return set()
+        return private
     done = subprocess.run(
         [git, "-C", str(root), "check-ignore", "-z", "--stdin"],
-        input="".join(f"{path}\0" for path in paths),
+        input="".join(f"{path}\0" for path in asked),
         capture_output=True,
         text=True,
         # git's messages in English, whatever the locale, for the check below.
@@ -208,11 +277,12 @@ def ignored(root: Path, paths: list[PurePosixPath]) -> set[PurePosixPath]:
     )
     # 0: some are ignored; 1: none is.
     if done.returncode in (0, 1):
-        return {PurePosixPath(name) for name in done.stdout.split("\0") if name}
+        hits = {PurePosixPath(name) for name in done.stdout.split("\0") if name}
+        return private | {path for path in paths if hits.intersection(where[path])}
     # git found no repository in root or above it: a source archive. A .git file that
     # points nowhere gets another message, so it stops the build.
     if "not a git repository (or any" in done.stderr:
-        return set()
+        return private
     sys.exit(f"git cannot say which files to leave out of the site:\n{done.stderr.strip()}")
 
 
@@ -268,6 +338,20 @@ class Site:
 
         labels = dict(LEADING + TRAILING)
         found = set(discover(root))
+        self.problems: list[str] = []
+        # A page that is a broken symlink fails the build: a mistake to fix, not a private
+        # file. discover() has already left out the private ones, unread and unnamed.
+        for src in sorted(found):
+            if (root / src).is_file():
+                continue
+            found.discard(src)
+            try:
+                real_path(root, src)
+            except ValueError as error:
+                why = str(error)
+            else:
+                why = "no such file"
+            self.problems.append(f"{src} does not resolve: {why}")
         lead = [p for p, _ in LEADING if PurePosixPath(p) in found]
         tail = [p for p, _ in TRAILING if PurePosixPath(p) in found]
         middle = sorted(found - {PurePosixPath(p) for p in lead + tail})
@@ -287,7 +371,6 @@ class Site:
         # The files that the pages link to and git ignores. render() fills it.
         self.private: set[PurePosixPath] = set()
         self.anchors: list[tuple[Page, PurePosixPath, str, str]] = []
-        self.problems: list[str] = []
 
     # ---- rendering -------------------------------------------------------------------
 
@@ -305,8 +388,7 @@ class Site:
                 parts = urlsplit(str(child.attrGet("src" if child.type == "image" else "href")))
                 if parts.path and not (parts.scheme or parts.netloc):
                     linked.add(link_target(page.src, parts.path))
-        # git stops on a path outside the repository. _link reports those itself.
-        self.private = ignored(self.root, sorted(p for p in linked if p.parts[:1] != ("..",)))
+        self.private = ignored(self.root, sorted(linked))
         for page, tokens in parsed:
             self._annotate(page, tokens)
             page.body = self.md.renderer.render(tokens, self.md.options, {})
@@ -353,13 +435,22 @@ class Site:
             return href
 
         target = link_target(page.src, parts.path)
-        if target.parts and target.parts[0] == "..":
+        try:
+            real = real_path(self.root, target)
+        except ValueError as error:
+            self.problems.append(f"{page.src}: {href} does not resolve: {error}")
+            return href
+        if real is None:
             self.problems.append(f"{page.src}: {href} points outside the repository")
             return href
         # A file git ignores is private: no copy and no GitHub link. The build fails.
         if target in self.private:
             self.problems.append(f"{page.src}: {href} points at a file git ignores")
             return href
+        # A page keeps its own address, even as a symlink. Anything else takes the real
+        # path, past any symlink: GitHub has no address through one.
+        if target not in self.pages:
+            target = real
         on_disk = self.root / target
         suffix = f"#{fragment}" if fragment else ""
 
