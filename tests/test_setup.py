@@ -11,6 +11,7 @@ import pytest
 
 PATH = Path(__file__).parents[1] / "packaging" / "texas2step-setup.py"
 spec = importlib.util.spec_from_file_location("texas2step_setup", PATH)
+assert spec is not None and spec.loader is not None
 setup = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = setup  # dataclasses look their module up
 spec.loader.exec_module(setup)
@@ -798,7 +799,8 @@ def test_the_install_script_restarts_only_when_needed(
         "apt-get": f"echo {after} > {state}" + (f"; touch {config}.dpkg-dist" if merge else ""),
         "systemctl": f'if [ "$1 $2 $3" = "show -p InvocationID" ]; then cat {state}; fi',
         "texas2step": "exit 0",
-        "curl": """echo '{"version":"0.2.0"}'""",
+        # The health answer, then 8 MB more: a check that pipes curl into grep -q fails.
+        "curl": """echo '{"version":"0.2.0"}'; head -c 8000000 /dev/zero""",
     }
     for name, body in stubs.items():
         stub = bin_dir / name

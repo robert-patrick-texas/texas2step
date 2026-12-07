@@ -1526,7 +1526,7 @@ def install_script(host: Host, p: Plan, opts: Options) -> str:
             '    echo "$snippet is up to date"',
             '    rm -f "$new"',
             "else",
-            f'    if [ -e "$snippet" ] && ! head -n 1 "$snippet" | grep -qF {q(MARK)}; then',
+            f'    if [ -e "$snippet" ] && ! grep -qF {q(MARK)} < <(head -n 1 "$snippet"); then',
             '        echo "$snippet wasn\'t written by texas2step-setup; leaving it alone." >&2',
             '        rm -f "$new"',
             "        exit 1",
@@ -1583,8 +1583,10 @@ def install_script(host: Host, p: Plan, opts: Options) -> str:
         "",
         'step "Checking"',
         "for _ in $(seq 1 30); do",
-        f"    if curl -fsS {q(health)} 2>/dev/null \\",
-        """        | grep -q '"version":"'"$app_version"'"'; then""",
+        # Not curl | grep -q: grep -q exits at its match, and curl, unable to write the
+        # rest, exits 23. With pipefail, that fails the check.
+        """    if grep -q '"version":"'"$app_version"'"' \\""",
+        f"        < <(curl -fsS {q(health)} 2>/dev/null); then",
         "        ok=yes; break",
         "    fi",
         "    sleep 1",
