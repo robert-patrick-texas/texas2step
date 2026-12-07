@@ -140,9 +140,7 @@ tab left running, over IPv6:
 | Voice call | 158 kb/s, 1.71 GB a day | 126 kb/s, 1.36 GB a day | 3.1 GB |
 | Video call, 1 Mb/s of video | 1.40 Mb/s, 15.2 GB a day | 1.33 Mb/s, 14.4 GB a day | 29.5 GB |
 
-Over IPv4 a call moves 3% to 8% less. t2s moves more over a path whose round trip is
-longer than 20 ms: in a test at 30 ms, 4.8 times as much for a Voice call and 1.5 times
-as much for a Video call. The limit counts what each call really moves.
+Over IPv4 a call moves 3% to 8% less.
 
 When the limit is reached, the server holds those sessions to the small probes of the
 Path profile, which aren't counted, and Monitor says so with the site's message and link.

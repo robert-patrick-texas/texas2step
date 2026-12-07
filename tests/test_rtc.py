@@ -371,6 +371,49 @@ def test_a_limit_counts_each_datagram_with_its_headers():
     assert len(meter.added) == 1 and unknown.wire == (0, 0)
 
 
+async def test_a_stale_forward_tsn_gets_one_acknowledgement_at_most():
+    from aiortc.rtcsctptransport import ForwardTsnChunk, tsn_minus_one
+
+    # t2s's pion tells the server to skip probes that already arrived, on every
+    # acknowledgement. Answering each such FORWARD-TSN made the two ping-pong.
+    echo = RtcEcho([], max_sessions=1, timeout=60)
+    pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    try:
+        probe = pc.createDataChannel("probe", ordered=False, maxRetransmits=0)
+        opened = asyncio.Event()
+        echoes: asyncio.Queue[bytes] = asyncio.Queue()
+        probe.on("open", opened.set)
+        probe.on("message", echoes.put_nowait)
+        await pc.setLocalDescription(await pc.createOffer())
+        answer = await echo.answer(pc.localDescription.sdp)
+        await pc.setRemoteDescription(RTCSessionDescription(answer["sdp"], answer["type"]))
+        await asyncio.wait_for(opened.wait(), 10)
+        probe.send(bytes(64))
+        await asyncio.wait_for(echoes.get(), 5)
+        await asyncio.sleep(rtc.STALE_SACK_EVERY + 0.1)
+        server = echo.sessions[answer["id"]].pc.sctp.transport.transport._connection
+
+        def sent() -> int:
+            return sum(pair.packets_sent for pair in server.get_statistics())
+
+        before = sent()
+        assert pc.sctp is not None
+        stale = ForwardTsnChunk()
+        stale.cumulative_tsn = tsn_minus_one(pc.sctp._local_tsn)  # the probe, which arrived
+        for _ in range(10):
+            await pc.sctp._send_chunk(stale)
+        await asyncio.sleep(0.1)
+        assert sent() - before == 1
+        # Later, one more gets its acknowledgement, in case the last one was lost.
+        await asyncio.sleep(rtc.STALE_SACK_EVERY)
+        await pc.sctp._send_chunk(stale)
+        await asyncio.sleep(0.1)
+        assert sent() - before == 2
+    finally:
+        await pc.close()
+        await echo.stop()
+
+
 async def test_profiles_a_server_withholds():
     from texas2step.rtc import Session
 

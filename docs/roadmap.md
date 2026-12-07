@@ -211,15 +211,15 @@ Ways to run a server beyond the Debian package on an Ubuntu host.
 - [ ] **Speak DTLS 1.3 on the UDP probe,** as the server and Chromium do, once its WebRTC
   library supports it. pion/dtls offers only 1.2 so far; its 1.3 is a work in progress.
   With 1.3 the handshake's certificates would travel encrypted.
-- [ ] **Stop the acknowledgement storm in calls.** Over a path whose round trip is longer
-  than the 20 ms between a call's packets, t2s answers nearly every acknowledgement with a
-  FORWARD-TSN, an SCTP message that tells the server to skip packets. The server
-  acknowledges each one. In a test at 30 ms that came to about 530 a second each way, so
-  a Voice call moved 4.8 times what a browser's does, and a Video call 1.5 times. The
-  cause is in pion/sctp 1.12.2: with no resends allowed, it gives up each packet as soon
-  as it sends it. Chromium and `texas2step run` don't do this. To decide: a fix in t2s (a
-  patched pion, offered upstream), on the server (no acknowledgement for a FORWARD-TSN
-  that skips nothing), or both.
+- [ ] **One message less per probe in t2s's calls.** t2s's WebRTC library, pion/sctp
+  1.12.2, gives up each packet as soon as it sends it when no resends are allowed. So on
+  each acknowledgement that finds probes in flight, t2s sends a FORWARD-TSN, an SCTP
+  message that tells the server to skip packets, though they arrived. Over a round trip
+  longer than the 20 ms between a call's packets, that is about one for each probe, and a
+  Voice call moves about 1.3 times what a browser's does. From the release after 2.19.1,
+  the server no longer answers each one; before, the two traded them hundreds of times a
+  second. The fix belongs in pion: give a packet up only when it would be sent again. To
+  decide: offering that upstream.
 - [ ] **Wi-Fi details.** For walking a building with Monitor on a laptop: `t2s monitor`
   could show the signal strength, channel, band and access point beside its round trip and
   loss, so a loss spike shows with the signal it came with. A browser can't read these.

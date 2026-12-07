@@ -84,6 +84,15 @@ LIMIT_CHECK = 5.0  # seconds between checks that a counted session is still with
 # datagram, both ways, with its IP and UDP headers. The datagrams hold the probes, their
 # echoes and SCTP's acknowledgements, in DTLS. Clients send different numbers of them.
 HEADERS = {4: 20 + 8, 6: 40 + 8}
+# t2s's WebRTC library (pion/sctp 1.12.2) gives up each probe as soon as it sends it. So on
+# each acknowledgement while probes are in flight, it tells this server to skip them, with
+# a FORWARD-TSN, though they arrived. aiortc acknowledges each one, as RFC 3758 section
+# 3.6 advises in case an acknowledgement was lost, and t2s answers with another. Over a
+# round trip longer than the 20 ms between a call's packets, they did so 530 times a
+# second. This server acknowledges such a stale FORWARD-TSN at most once each
+# STALE_SACK_EVERY seconds. Each probe, and each FORWARD-TSN that skips one, still gets
+# its own at once.
+STALE_SACK_EVERY = 0.2
 # A browser offers its own addresses as random "<uuid>.local" names. Resolving one takes a
 # multicast DNS query on this server's network, in plain text, and finds nothing unless the
 # browser is on that network: each such name held up the answer by aioice's 1-second wait.
@@ -107,6 +116,37 @@ def without_mdns(sdp: str) -> str:
     if not re.search(r"^a=candidate:", sdp, re.M):
         sdp = END_OF_CANDIDATES.sub("", sdp)
     return sdp
+
+
+def _tsn_at_or_after(a: int, b: int) -> bool:
+    """Whether SCTP sequence number ``a`` is ``b`` or later, as 32-bit numbers wrap."""
+    return (a - b) % (1 << 32) < (1 << 31)
+
+
+def quiet_stale_forward_tsn(sctp: Any) -> None:
+    """Have an aiortc SCTP transport acknowledge a stale FORWARD-TSN at most once each
+    STALE_SACK_EVERY seconds (see there). Leaves the transport as it was if aiortc
+    changed."""
+    receive = getattr(sctp, "_receive_forward_tsn_chunk", None)
+    if receive is None or not hasattr(sctp, "_sack_needed"):
+        log.debug("aiortc's SCTP has no FORWARD-TSN handler to wrap")
+        return
+    last = -STALE_SACK_EVERY
+
+    async def receive_forward_tsn(chunk: Any) -> None:
+        nonlocal last
+        needed = sctp._sack_needed  # set already by data in the same packet
+        received = getattr(sctp, "_last_received_tsn", None)
+        stale = received is not None and _tsn_at_or_after(received, chunk.cumulative_tsn)
+        await receive(chunk)
+        if stale and not needed:
+            now = time.monotonic()
+            if now - last < STALE_SACK_EVERY:
+                sctp._sack_needed = False
+            else:
+                last = now
+
+    sctp._receive_forward_tsn_chunk = receive_forward_tsn
 
 
 def _bind_in_range(address: str, ports: tuple[int, int]) -> socket.socket | None:
@@ -552,6 +592,8 @@ class RtcEcho:
         try:
             await pc.setRemoteDescription(RTCSessionDescription(sdp=without_mdns(sdp), type=kind))
             await pc.setLocalDescription(await pc.createAnswer())
+            if pc.sctp is not None:
+                quiet_stale_forward_tsn(pc.sctp)
         except Exception:
             await self._close(session)
             raise
