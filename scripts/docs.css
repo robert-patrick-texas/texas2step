@@ -451,6 +451,32 @@ body {
   white-space: nowrap;
 }
 
+.prose td.id {
+  white-space: nowrap;
+}
+
+/* One item to a row, for a table too crowded to show its columns side by side. */
+.prose .items {
+  overflow-wrap: anywhere;
+}
+
+.prose .items p {
+  margin: 0;
+}
+
+.prose .items p + p {
+  margin-top: 0.4em;
+}
+
+.prose .items code {
+  white-space: normal;
+}
+
+.prose .items .fact {
+  margin-left: 1.25em;
+  color: var(--ink-2);
+}
+
 .prose :is(th, td) {
   padding: 9px 14px;
   border-bottom: 1px solid var(--border);

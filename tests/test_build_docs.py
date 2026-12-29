@@ -1,4 +1,5 @@
-"""scripts/build_docs.py: files git ignores never become pages of the documentation site."""
+"""scripts/build_docs.py: files git ignores never become pages of the documentation site, and
+a table too crowded for the page becomes one column."""
 
 import importlib.util
 import os
@@ -484,3 +485,34 @@ def test_this_repository_publishes_none_of_its_ignored_files():
     assert docs.ignored(ROOT, pages) == set()
     private = {"STATUS.md", "CLAUDE.local.md", "local-notes"}
     assert not [page for page in pages if page.parts[0] in private]
+
+
+def _body(root: Path, text: str) -> str:
+    """The body of the one page of a small repository."""
+    _tree(root)
+    (root / "README.md").write_text(text, encoding="utf-8")
+    site = docs.Site(root)
+    site.render()
+    return site.pages[PurePosixPath("README.md")].body
+
+
+def test_a_crowded_table_becomes_one_column(tmp_path):
+    long = "What this setting does, at some length, and when to change it. " * 20
+    body = _body(
+        tmp_path,
+        "| Setting | Default | Meaning |\n|---|---|---|\n"
+        f"| `port` | `8080` | {long} |\n| `name` | | Short. |\n",
+    )
+    assert "<th>Setting · Default · Meaning</th>" in body
+    assert body.count("<td>") == 2
+    assert (
+        "<strong><code>port</code></strong>"
+        ' <span class="fact"><b>Default:</b> <code>8080</code></span></p>'
+    ) in body
+    # The empty cell of the second row leaves no label behind.
+    assert "<strong><code>name</code></strong></p>\n<p><b>Meaning:</b> Short.</p>" in body
+
+
+def test_a_table_that_fits_keeps_its_columns(tmp_path):
+    body = _body(tmp_path, "| ID | Use |\n|---|---|\n| T-01 | A test. |\n")
+    assert '<td class="id">T-01</td>\n<td>A test.</td>' in body

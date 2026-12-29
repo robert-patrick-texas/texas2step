@@ -219,6 +219,140 @@ def render_table_close(self: Any, tokens: list[Token], idx: int, options: Any, e
     return self.renderToken(tokens, idx, options, env) + "</div>\n"
 
 
+# ---- tables ------------------------------------------------------------------------
+
+# A build has no browser to measure with, so a table is judged by its characters: how many
+# fill a line of the page at its full width, and how many a cell's padding takes. docs.css
+# sets both, so change them together.
+LINE_CHARS = 112
+PADDING_CHARS = 3
+# The most lines a row may have. Two or three columns gain little by standing side by side,
+# so they become one column sooner.
+FEW_COLUMNS = 3
+FEW_COLUMNS_LINES = 10
+MANY_COLUMNS_LINES = 14
+# A column whose cells are no longer than this holds facts, shown beside the item's name.
+FACT_CHARS = 70
+# An ID such as D-01, which reads badly broken over two lines.
+ID = re.compile(r"[A-Za-z][A-Za-z0-9]{0,7}(-[A-Za-z0-9]{1,5}){1,2}")
+
+
+@dataclass
+class Table:
+    """A table among a page's tokens: where it opens and closes, and its cells by row. The
+    first row holds the column names."""
+
+    start: int
+    end: int
+    rows: list[list[Token]]
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(plain(cell) for cell in self.rows[0])
+
+
+def find_tables(tokens: list[Token]) -> list[Table]:
+    tables: list[Table] = []
+    for i, token in enumerate(tokens):
+        if token.type == "table_open":
+            tables.append(Table(i, i, []))
+        elif token.type == "tr_open":
+            tables[-1].rows.append([])
+        elif token.type in ("th_open", "td_open"):
+            tables[-1].rows[-1].append(tokens[i + 1])
+        elif token.type == "table_close":
+            tables[-1].end = i
+    return tables
+
+
+def longest_word(cell: Token) -> int:
+    """The longest run of characters in a cell that stays on one line: an ID, a code span
+    (docs.css keeps it whole), or what stands between spaces and hyphens."""
+    if ID.fullmatch(plain(cell)):
+        return len(plain(cell))
+    words = [""]
+    for child in cell.children or []:
+        if child.type == "code_inline":
+            words.append(child.content)
+        elif child.type == "text":
+            words += re.findall(r"[^\s-]+-?", child.content)
+    return max(map(len, words))
+
+
+def is_crowded(table: Table) -> bool:
+    """Whether a table is hard to read side by side: it would scroll sideways, or a row of
+    it would be very tall.
+
+    A browser gives each column its longest word, then shares the room that is left by how
+    much more each column could use. The same sum here says how wide each column becomes,
+    and so how many lines its longest cell takes.
+    """
+    columns = list(zip(*table.rows, strict=True))
+    most = [max(len(plain(cell)) for cell in column) for column in columns]
+    least = [max(longest_word(cell) for cell in column) for column in columns]
+    spare = LINE_CHARS - PADDING_CHARS * len(columns) - sum(least)
+    if spare < 0:
+        return True
+    share = spare / max(1, sum(most) - sum(least))
+    lines = max(
+        longest / (word + share * (longest - word))
+        for word, longest in zip(least, most, strict=True)
+        if longest
+    )
+    return lines > (FEW_COLUMNS_LINES if len(columns) <= FEW_COLUMNS else MANY_COLUMNS_LINES)
+
+
+def fit_tables(tokens: list[Token]) -> None:
+    """Write each crowded table of a page as one column, a row for each item.
+
+    Tables on one page with the same column names are treated alike. In a table that keeps
+    its columns, an ID stays on one line.
+    """
+    tables = find_tables(tokens)
+    crowded = {table.names for table in tables if is_crowded(table)}
+    # From the last to the first, so that the places of the others stay true.
+    for table in reversed(tables):
+        if table.names in crowded:
+            alike = [row for other in tables if other.names == table.names for row in other.rows]
+            widest = [
+                max(len(plain(cell)) for cell in column) for column in zip(*alike, strict=True)
+            ]
+            facts = [i for i, chars in enumerate(widest) if i and chars <= FACT_CHARS]
+            tokens[table.start : table.end + 1] = one_column(table, facts)
+            continue
+        for i in range(table.start, table.end):
+            if tokens[i].type == "td_open" and ID.fullmatch(plain(tokens[i + 1])):
+                tokens[i].attrSet("class", "id")
+
+
+def one_column(table: Table, facts: list[int]) -> list[Token]:
+    """The tokens of a table with one cell for each item: its name, the columns ``facts``
+    beside the name, and the others below. An empty cell is left out."""
+
+    def raw(markup: str) -> Token:
+        return Token("html_block", "", 0, content=markup)
+
+    names = [html.escape(name) for name in table.names]
+    head = " · ".join(name for name in names if name)
+    out = [
+        raw('<div class="table-wrap">\n<table class="items">\n<thead>\n<tr><th>'),
+        raw(f"{head}</th></tr>\n</thead>\n<tbody>\n"),
+    ]
+    columns = range(1, len(names))
+    for row in table.rows[1:]:
+        out += [raw("<tr><td><p><strong>"), row[0], raw("</strong>")]
+        if len(row) == 2:
+            # With two columns, the name leads into the text, which needs no label.
+            out += [raw(" "), row[1]]
+        else:
+            for c in (c for c in facts if row[c].content.strip()):
+                out += [raw(f' <span class="fact"><b>{names[c]}:</b> '), row[c], raw("</span>")]
+            for c in (c for c in columns if c not in facts and row[c].content.strip()):
+                out += [raw(f"</p>\n<p><b>{names[c]}:</b> "), row[c]]
+        out.append(raw("</p></td></tr>\n"))
+    return [*out, raw("</tbody>\n</table>\n</div>\n")]
+
+
 def ignored(root: Path, paths: list[PurePosixPath]) -> set[PurePosixPath]:
     """Those of ``paths`` that are private: git ignores them, or they lead out of the repository.
 
@@ -391,6 +525,7 @@ class Site:
         self.private = ignored(self.root, sorted(linked))
         for page, tokens in parsed:
             self._annotate(page, tokens)
+            fit_tables(tokens)
             page.body = self.md.renderer.render(tokens, self.md.options, {})
             page.label = page.label or page.title or page.src.stem
         for page, target, fragment, href in self.anchors:

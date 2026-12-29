@@ -204,6 +204,8 @@ Its version is the project's: `make t2s` stamps `make version` into each build
 * `README.md` becomes the index page, and every page has a sidebar that links to all
   the others.
 * Links between `.md` files become links between pages.
+* A table that would scroll sideways, or that has a very tall row, is shown as one column
+  with a row for each item. The Markdown stays a table.
 * A broken link or anchor fails the build, and so does a link to a file git ignores.
 * A file git ignores is left out, so notes kept beside the tree never become pages.
 
