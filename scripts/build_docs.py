@@ -306,9 +306,13 @@ def fit_tables(tokens: list[Token]) -> None:
     """Write each crowded table of a page as one column, a row for each item.
 
     Tables on one page with the same column names are treated alike. In a table that keeps
-    its columns, an ID stays on one line.
+    its columns, an ID stays on one line. A table that is written as one column already only
+    gets the same look.
     """
-    tables = find_tables(tokens)
+    tables = [table for table in find_tables(tokens) if len(table.names) > 1]
+    for table in find_tables(tokens):
+        if table not in tables:
+            tokens[table.start].attrSet("class", "items")
     crowded = {table.names for table in tables if is_crowded(table)}
     # From the last to the first, so that the places of the others stay true.
     for table in reversed(tables):

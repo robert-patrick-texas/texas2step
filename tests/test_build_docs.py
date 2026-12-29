@@ -513,6 +513,13 @@ def test_a_crowded_table_becomes_one_column(tmp_path):
     assert "<strong><code>name</code></strong></p>\n<p><b>Meaning:</b> Short.</p>" in body
 
 
+def test_a_table_written_as_one_column_only_gets_the_look(tmp_path):
+    long = "What this setting does, at some length, and when to change it. " * 20
+    body = _body(tmp_path, f"| Setting · Meaning |\n|---|\n| **port** {long} |\n")
+    assert '<table class="items">' in body
+    assert "<td><strong>port</strong> What this" in body
+
+
 def test_a_table_that_fits_keeps_its_columns(tmp_path):
     body = _body(tmp_path, "| ID | Use |\n|---|---|\n| T-01 | A test. |\n")
     assert '<td class="id">T-01</td>\n<td>A test.</td>' in body
